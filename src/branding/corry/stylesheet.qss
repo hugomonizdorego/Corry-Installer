@@ -15,9 +15,6 @@ QLabel#corryPageSubtitle { font-size: 11pt; color: @text-muted@; }
 QLabel#corrySectionTitle { font-weight: 700; font-size: 11pt; color: @text@; }
 QLabel#corryHint { color: @text-muted@; font-size: 10pt; padding: 4px 0; }
 QLabel#corryEyebrow { color: @accent-dark@; font-size: 9pt; font-weight: 800; letter-spacing: 1px; }
-QLabel#corryBadge { color: @accent-dark@; background: @tint@; border-radius: 9px; padding: 2px 9px; font-size: 8pt; font-weight: 700; }
-QLabel#corryBadgeWarning { color: @warning-text@; background: @warning-bg@; border-radius: 9px; padding: 2px 9px; font-size: 8pt; font-weight: 700; }
-QLabel#corryBadgeMuted { color: @text-muted@; background: @surface-alt@; border-radius: 9px; padding: 2px 9px; font-size: 8pt; font-weight: 700; }
 
 /* Page cards (CorryCard). The welcome page uses the hero color. */
 QWidget#corryPageCard { qproperty-fill: @surface@; qproperty-shadowColor: @shadow@; qproperty-highlight: @highlight@; qproperty-radius: @radius@; }
@@ -124,14 +121,3 @@ QMessageBox, QDialog { background: @surface@; }
 QMessageBox QLabel { font-size: 11pt; color: @text@; }
 QMessageBox QPushButton { min-width: 110px; }
 QToolTip { color: @surface@; background: @text@; border: none; border-radius: 6px; padding: 7px 9px; }
-
-/* Init system and boot loader pages: selectable option cards. */
-QFrame#corryOption { background: @surface@; border: 2px solid @border@; border-radius: 16px; }
-QFrame#corryOption:hover { border-color: @accent-light@; }
-QFrame#corryOption[selected="true"] { border-color: @accent@; background: @tint@; }
-QFrame#corryOption[selected="true"]:hover { border-color: @accent@; }
-QFrame#corryOption:disabled { background: @surface-alt@; border-color: @surface-alt@; }
-QFrame#corryOption:disabled QLabel { color: @text-faint@; }
-QLabel#corryOptionTitle { font-size: 11pt; font-weight: 800; color: @text@; }
-QLabel#corryOptionText { color: @text-muted@; font-size: 9.5pt; }
-QLabel#corryOptionReason { color: @warning-text@; font-size: 9pt; }

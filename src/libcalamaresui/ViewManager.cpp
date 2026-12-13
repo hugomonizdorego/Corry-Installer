@@ -173,23 +173,6 @@ corryHeading( const Calamares::ModuleSystem::InstanceKey& key )
                  QCoreApplication::translate( "Corry", "Your name, how you sign in, and the passwords for you and the "
                                                        "administrator." ) };
     }
-    if ( module == QStringLiteral( "corrysystem" ) && key.id() == QStringLiteral( "bootloader" ) )
-    {
-        return { QCoreApplication::translate( "Corry", "Choose the boot loader" ),
-                 QCoreApplication::translate( "Corry", "The program your computer starts first; it loads %1. GRUB is "
-                                                       "the default and works offline. An alternative is downloaded "
-                                                       "during installation and needs internet." )
-                     .arg( product ) };
-    }
-    if ( module == QStringLiteral( "corrysystem" ) )
-    {
-        return { QCoreApplication::translate( "Corry", "Choose the init system" ),
-                 QCoreApplication::translate( "Corry", "The first program %1 starts; it brings up services and the "
-                                                       "desktop. systemd is the default and works offline. An "
-                                                       "alternative is downloaded during installation and needs "
-                                                       "internet." )
-                     .arg( product ) };
-    }
     if ( module == QStringLiteral( "summary" ) )
     {
         return { QCoreApplication::translate( "Corry", "Ready to install" ),

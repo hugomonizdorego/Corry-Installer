@@ -36,8 +36,6 @@
 
 #include <kpmcore/core/device.h>
 #include <kpmcore/core/partition.h>
-#include <kpmcore/core/partitiontable.h>
-#include <kpmcore/fs/luks.h>
 
 #include <QFormLayout>
 #include <QMessageBox>
@@ -681,56 +679,14 @@ checkForFilesystemConflicts( PartitionCoreModule* core )
     return result;
 }
 
-/** @brief Corry: the planned / and /boot, for the Boot loader page.
- *
- * Global storage "partitions" is only filled when the installation runs, so
- * the pages after this one read this preview instead.
- */
-static void
-publishPlannedLayout( const PartitionCoreModule* core )
-{
-    QVariantList planned;
-    for ( const auto& mountPoint : { QStringLiteral( "/" ), QStringLiteral( "/boot" ) } )
-    {
-        Partition* partition = core->findPartitionByMountPoint( mountPoint );
-        if ( !partition )
-        {
-            continue;
-        }
-        FileSystem* fs = &partition->fileSystem();
-        // Only logical volumes scanned from disk carry the Lvm_Lv role; new ones
-        // are recognised by their table, the volume group (type vmd).
-        const bool lvm = partition->roles().has( PartitionRole::Lvm_Lv )
-            || ( partition->partitionTable() && partition->partitionTable()->type() == PartitionTable::vmd );
-        bool encrypted = false;
-        if ( auto* luks = dynamic_cast< FS::luks* >( fs ) )  // FS::luks2 derives from FS::luks.
-        {
-            encrypted = true;
-            if ( luks->innerFS() )
-            {
-                fs = luks->innerFS();
-            }
-        }
-        planned.append( QVariantMap { { QStringLiteral( "mountPoint" ), mountPoint },
-                                      { QStringLiteral( "fs" ), Calamares::Partition::untranslatedFS( *fs ) },
-                                      { QStringLiteral( "encrypted" ), encrypted },
-                                      { QStringLiteral( "lvm" ), lvm },
-                                      { QStringLiteral( "device" ), partition->partitionPath() } } );
-    }
-    Calamares::JobQueue::instance()->globalStorage()->insert( QStringLiteral( "corryPlannedPartitions" ), planned );
-}
-
 void
 PartitionViewStep::onLeave()
 {
     if ( m_widget->currentWidget() == m_choicePage )
     {
-        // "Install alongside" creates / only here, so publish afterwards.
         m_choicePage->onLeave();
-        publishPlannedLayout( m_core );
         return;
     }
-    publishPlannedLayout( m_core );
 
     const auto* branding = Calamares::Branding::instance();
 

@@ -20,8 +20,7 @@ from pathlib import Path
 config, demo = Path(sys.argv[1]), sys.argv[2]
 settings = yaml.safe_load((config / 'settings.conf').read_text())
 settings['modules-search'] = ['local', demo]
-settings['sequence'] = [{'show': ['welcome', 'welcome@check', 'locale', 'keyboard', 'users', 'corrysystem@init',
-                                   'corrysystem@bootloader', 'summary']},
+settings['sequence'] = [{'show': ['welcome', 'welcome@check', 'locale', 'keyboard', 'users', 'summary']},
                         {'exec': ['corrydemo']}, {'show': ['finished']}]
 (config / 'settings.conf').write_text(yaml.safe_dump(settings, sort_keys=False))
 check = yaml.safe_load((config / 'modules/welcomecheck.conf').read_text())
@@ -57,12 +56,10 @@ click "${fields[0]}" "${fields[1]}"; xdotool type --delay 20 'Hugo Moniz'
 click "${fields[2]}" "${fields[3]}"; xdotool type a; click "${fields[4]}" "${fields[5]}"; xdotool type a
 shot 07-users
 click "${fields[6]}" "${fields[7]}"; shot 08-users-admin-password; click "${fields[6]}" "${fields[7]}"
-next; shot 09-system-init
-next; shot 10-system-boot-loader
-next; shot 11-summary
-next; shot 12-confirm
+next; shot 09-summary
+next; shot 10-confirm
 # "Install now" is the default button of the confirmation dialog.
-xdotool key Return; sleep 6; shot 13-install
-sleep 10; shot 14-install-slides
-sleep 20; shot 15-finish
+xdotool key Return; sleep 6; shot 11-install
+sleep 10; shot 12-install-slides
+sleep 20; shot 13-finish
 echo "Screenshots written to $out"

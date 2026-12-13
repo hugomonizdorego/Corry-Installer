@@ -1,3 +1,15 @@
+corry (1.1) unstable; urgency=medium
+
+  * Init system and Boot loader pages removed, with their jobs: every
+    installation gets Debian's defaults, systemd and GRUB (shim for Secure
+    Boot, grub-pc on BIOS). Upgrades remove the old settings files.
+  * Edukasaun OS logo: side menu, window and desktop shortcut icon, and the
+    welcome image. Logos that are not square are reported.
+  * The installation log records the firmware and the GRUB disk.
+  * End-to-end tests install and boot both distributions with UEFI and BIOS.
+
+ -- Hugo Moniz do Rego <hugomonizdorego@angelinojoana.com>  Sun, 13 Dec 2026 12:00:00 +0000
+
 corry (1.0) unstable; urgency=medium
 
   * First stable release.

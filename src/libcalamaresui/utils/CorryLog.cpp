@@ -132,17 +132,18 @@ report( const QString& outcome, const QString& message, const QString& details )
     text += QStringLiteral( "Result: installation %1\n" ).arg( outcome );
     if ( auto* queue = Calamares::JobQueue::instance() )
     {
-        const auto system = queue->globalStorage()->value( QStringLiteral( "corrySystem" ) ).toMap();
-        for ( const auto& section : { QStringLiteral( "init" ), QStringLiteral( "bootloader" ) } )
+        // The installed system always gets Debian's defaults: systemd and GRUB.
+        const auto* storage = queue->globalStorage();
+        const QString firmware = storage->value( QStringLiteral( "firmwareType" ) ).toString();
+        const QString bootDevice
+            = storage->value( QStringLiteral( "bootLoader" ) ).toMap().value( QStringLiteral( "installPath" ) ).toString();
+        if ( !firmware.isEmpty() )
         {
-            const auto choice = system.value( section ).toMap();
-            if ( !choice.isEmpty() )
-            {
-                text += QStringLiteral( "%1: %2 %3\n" )
-                            .arg( section,
-                                  choice.value( QStringLiteral( "id" ) ).toString(),
-                                  choice.value( QStringLiteral( "message" ) ).toString() );
-            }
+            text += QStringLiteral( "Firmware: %1\n" ).arg( firmware );
+        }
+        if ( !bootDevice.isEmpty() )
+        {
+            text += QStringLiteral( "Boot loader: GRUB on %1\n" ).arg( bootDevice );
         }
     }
     if ( !message.isEmpty() )

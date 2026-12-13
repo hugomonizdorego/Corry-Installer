@@ -1,6 +1,55 @@
 <!-- SPDX-License-Identifier: CC0-1.0 -->
 # Corry changelog
 
+## 1.1 — stable
+
+A patch release for Edukasaun OS (Debian stable) and DebION GNU/Linux (Debian
+testing).
+
+### Debian's defaults: systemd and GRUB
+
+- **The Init system and Boot loader pages are gone**, with their jobs
+  (`corrysystem`, `corryinit`, `corrybootloader`). Every installation gets
+  Debian's own defaults: **systemd** and **GRUB 2** (with shim for Secure Boot
+  on UEFI, `grub-pc` on BIOS, `grub-efi-ia32` on 32-bit UEFI). The
+  alternatives needed internet, and a failed switch could leave a system that
+  does not start; the defaults work offline and are what Debian tests.
+- The steps are now: Welcome, System check, Location, Keyboard, Partitions,
+  Users, Summary, Install, Finish.
+- The GRUB jobs (`grubcfg`, `bootloader`) no longer look for another boot
+  loader; the partition page no longer publishes a planned layout for the
+  removed page.
+- Upgrading the package from 1.0 removes the old settings files of the removed
+  pages (`corrysystem-init.conf`, `corrysystem-bootloader.conf`,
+  `corryinit.conf`, `corrybootloader.conf`).
+- The installation log now records the firmware (UEFI or BIOS) and the disk
+  GRUB was installed on, instead of the removed choices.
+
+### Edukasaun OS logo
+
+- **Edukasaun OS has its own logo**: the blue circle with the white figure
+  (`config/distros/edukasaun/logo.svg`, taken from the Plymouth artwork). It is
+  shown in the side menu, as the window icon and the desktop shortcut icon
+  ("Install Edukasaun OS"), and on the welcome image, which is also the first
+  slide of the installation.
+- `tools/generate-default-media.py` draws a distribution's SVG logo on the
+  welcome illustration (the Corry mark otherwise); the preview tool shows the
+  logo too.
+- `corry-branding.py --check` warns about a logo that is not square, or a PNG
+  logo smaller than 128x128.
+
+### Tests and CI
+
+- The end-to-end test installs and boots **both distributions with UEFI and
+  with BIOS**, and checks that the installed system starts systemd, has GRUB in
+  its EFI directory and on the removable path (UEFI) or in the MBR (BIOS), and
+  has `grub-efi-amd64` or `grub-pc` installed to keep GRUB up to date.
+- New unit test: a UEFI install whose firmware refuses a boot entry is retried
+  with `--no-nvram`, and shim (or GRUB) is put on the removable path.
+- The `init-switch` job, its package check and `tools/ci/run-job.py` are gone;
+  the manual Debian probe now shows the GRUB, shim and Qt SVG packages.
+- Screenshots retaken for 1.1.
+
 ## 1.0 — stable
 
 The first stable release, for Edukasaun OS (Debian stable) and DebION GNU/Linux

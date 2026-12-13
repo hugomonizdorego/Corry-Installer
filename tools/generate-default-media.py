@@ -5,8 +5,10 @@
 Writes slide illustrations (SVG) in the colors of the distribution's theme
 (each slide takes the theme's next tile color, so warm-pastel slides are teal,
 coral, amber and blue in turn) and a calm background soundtrack (Ogg Vorbis)
-into config/distros/<id>/. Distributions can replace any of these with their
-own photos or music; see docs/BRANDING.md. The soundtrack needs ffmpeg.
+into config/distros/<id>/. When distro.yaml names an SVG logo, the welcome
+illustration shows it on the screen instead of the Corry mark. Distributions
+can replace any of these with their own photos or music; see docs/BRANDING.md.
+The soundtrack needs ffmpeg.
 
     python3 tools/generate-default-media.py edukasaun
 """
@@ -19,11 +21,36 @@ import subprocess
 import sys
 import tempfile
 import wave
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 HEAD = '<!-- SPDX-License-Identifier: CC0-1.0; original Corry illustration -->\n'
+SVG_NS = 'http://www.w3.org/2000/svg'
+
+
+def logo_drawing(path, x, y, size):
+    """The drawing of a square SVG logo, placed in the size x size box at x, y.
+
+    The logo's elements are copied in (Qt's SVG renderer draws neither nested
+    <svg> elements nor SVG files in <image>). Its ids get a prefix so they
+    cannot clash with the illustration's own.
+    """
+    ET.register_namespace('', SVG_NS)
+    root = ET.parse(path).getroot()
+    box = [float(v) for v in (root.get('viewBox') or '').replace(',', ' ').split()]
+    if len(box) != 4:
+        box = [0.0, 0.0, float(str(root.get('width', '100')).rstrip('px')), float(str(root.get('height', '100')).rstrip('px'))]
+    scale = size / max(box[2], box[3])
+    parts = []
+    for child in root:
+        if child.tag.split('}')[-1] in ('title', 'desc', 'metadata'):
+            continue
+        parts.append(ET.tostring(child, encoding='unicode').replace(f' xmlns="{SVG_NS}"', ''))
+    drawing = ''.join(parts).replace('id="', 'id="logo-').replace('url(#', 'url(#logo-').replace('href="#', 'href="#logo-')
+    origin = f' translate({-box[0]:g} {-box[1]:g})' if box[0] or box[1] else ''
+    return f'<g transform="translate({x:g} {y:g}) scale({scale:g}){origin}">' + drawing + '</g>'
 
 
 def frame(a, t, body, shift=0.0):
@@ -43,18 +70,23 @@ def check(x, y, size, color, width):
             f'stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"/>')
 
 
-def welcome(a, t, phase=0.0):  # phase: kept for drawing variations
+def welcome(a, t, phase=0.0, logo=None):  # phase: kept for drawing variations; logo: an SVG file
     pulse = 1 + 0.04 * math.sin(phase * 2)
     size = 72 * pulse
+    if logo:
+        # The distribution's own logo on the screen, 120 pixels high.
+        mark = logo_drawing(logo, 340, 134, 120)
+    else:
+        mark = (f'<rect x="{400 - size / 2:.1f}" y="{194 - size / 2:.1f}" width="{size:.1f}" height="{size:.1f}" rx="{20 * pulse:.1f}" fill="{a}"/>'
+                '<path d="M418 178a24 24 0 1 0 1 32" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>'
+                '<path d="M398 192l7 7 18-19" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>')
     return frame(a, t,
         f'<path d="M0 360 C180 {300 + 10 * math.sin(phase):.1f} 300 330 420 360 S660 400 800 330 V450 H0Z" fill="{a}" opacity=".12"/>'
         f'<rect x="230" y="92" width="340" height="220" rx="22" fill="#ffffff" stroke="{a}" stroke-width="6"/>'
         f'<rect x="250" y="112" width="300" height="164" rx="12" fill="{t}"/>'
         f'<rect x="355" y="312" width="90" height="28" fill="{a}" opacity=".35"/>'
         f'<rect x="320" y="336" width="160" height="14" rx="7" fill="{a}" opacity=".55"/>'
-        f'<rect x="{400 - size / 2:.1f}" y="{194 - size / 2:.1f}" width="{size:.1f}" height="{size:.1f}" rx="{20 * pulse:.1f}" fill="{a}"/>'
-        f'<path d="M418 178a24 24 0 1 0 1 32" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>'
-        f'<path d="M398 192l7 7 18-19" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>'
+        + mark +
         f'<circle cx="{640 + 12 * math.sin(phase):.1f}" cy="120" r="30" fill="{a}" opacity=".25"/>'
         f'<circle cx="160" cy="{250 + 10 * math.cos(phase):.1f}" r="16" fill="{a}" opacity=".3"/>', phase)
 
@@ -159,9 +191,10 @@ def main():
     colors.update(raw.get('colors') or {})
     (folder / 'slides').mkdir(exist_ok=True)
     (folder / 'media').mkdir(exist_ok=True)
+    logo = folder / raw['logo'] if str(raw.get('logo') or '').lower().endswith('.svg') else None
     for index, (name, draw) in enumerate(ART.items()):
         mark, tone = colors[f'mark-{index % 4 + 1}'], colors[f'tone-{index % 4 + 1}']
-        (folder / 'slides' / name).write_text(draw(mark, tone))
+        (folder / 'slides' / name).write_text(draw(mark, tone, logo=logo) if draw is welcome else draw(mark, tone))
     if not args.no_sound:
         render_sound(folder / 'media/ambient.ogg')
     print('Media written to', folder)

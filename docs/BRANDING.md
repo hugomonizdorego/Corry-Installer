@@ -39,19 +39,29 @@ repository: `install-profile.sh --distro-dir /path/to/profile`.
 | `name`, `short-name` | Product name in the installer and the window title |
 | `bootloader-name` | The GRUB menu entry (GRUB adds " GNU/Linux"). Its first word must be a plain ASCII word (letters, digits, `.` `_` `-`): lowercased, it is also GRUB's EFI directory (`EFI/debion`), as Debian's GRUB upgrades expect. `new-distro.py` sets it from the first word of the name |
 | `version` | Shown version; empty takes `VERSION_ID` from the live system's `/etc/os-release` |
-| `debian` | **Required.** The Debian base, `stable` or `testing`. The Init system and Boot loader pages offer only what this base's archive has |
+| `debian` | **Required.** The Debian base, `stable` or `testing`. Every installation gets Debian's defaults on both: systemd and GRUB |
 | `theme` | `soft-blue` or `warm-pastel` (see below); default `soft-blue` |
 | `colors` | Optional overrides of single theme colors, for example `{accent: '#0b6bcb'}`. A new `accent` without its own `accent-light`/`accent-dark` gets matching shades |
-| `logo` | Square SVG/PNG logo; empty uses the Corry mark in the accent color |
+| `logo` | Square SVG/PNG logo, a path inside the profile folder (Edukasaun OS: `logo.svg`). Shown in the side menu or header, as the window and desktop-shortcut icon, and (SVG only, after `generate-default-media.py`) on the welcome image. Empty uses the Corry mark in the accent color |
 | `links.website`, `links.support`, `links.known-issues`, `links.release-notes` | Welcome-page buttons; empty hides a button |
-| `internet-check-url` | HTTP(S) address of the package mirror; used for the internet check and to decide whether to update, switch the init system or download a boot loader |
+| `internet-check-url` | HTTP(S) address of the package mirror; used for the internet check and to decide whether to update packages or download GRUB's package |
 | `welcome.image` | The image on the welcome page (in `slides/` or `media/`); default: the first slide |
 | `sound.file` | Background music during installation (Ogg, MP3, WAV, FLAC, Opus); empty for silence |
 | `sound.volume` | 0.0 to 1.0 (default 0.3) |
 | `slides` | At least **5** entries, each with `image` (in `slides/`), `title` and `description` |
 
-Corry 1.0 shows images only. A `welcome.video` line from an older profile is
-ignored with a note.
+Corry shows images only (since 1.0). A `welcome.video` line from an older profile
+is ignored with a note.
+
+### The logo
+
+Use the round or square mark alone, not a wide banner with the name: the side menu
+shows it in a 46-pixel circle, the header in a 30-pixel tile, and the product name
+is written next to it anyway. `corry-branding.py --check` warns about a logo that
+is not square, or a PNG smaller than 128×128. An SVG logo is best: it stays sharp
+at every size and the welcome illustration can draw it (Qt draws plain SVG shapes;
+avoid filters, masks and embedded fonts). Edukasaun OS's `logo.svg` is the circle
+of its boot-splash artwork, a 1000×1000 viewBox.
 
 ## Themes
 
@@ -89,7 +99,7 @@ every token and that text has a contrast of at least 4.5:1 on its background.
 | --- | --- | --- | --- |
 | Welcome image | Fixed 16:9 card: 560×315, or 480×270 next to a side menu | 1600×900 PNG/JPEG, or SVG with a 16:9 viewBox | 16:9 |
 | Slides | 16:9 card, about 600×338 | 1600×900 JPEG/PNG photos, or SVG with a 16:9 viewBox | 16:9, at least 1280×720 for photos, under 2 MB |
-| Logo | About 46×46 in the logo tile | Square SVG (or PNG of at least 128×128) | — |
+| Logo | 46×46 in the side menu, 30×30 in the header, the desktop shortcut icon | Square SVG (or PNG of at least 128×128) | square, PNG at least 128×128 |
 | Music | — | Ogg Vorbis, 30–90 s, made to loop, quiet | under 5 MB |
 
 Images in another shape are letterboxed, not stretched. `corry-branding.py --check`
@@ -100,4 +110,5 @@ to distribute.
 
 The default artwork and music were made by `tools/generate-default-media.py` and
 are CC0-1.0. Re-run it (`--no-sound` keeps the music) after changing a profile's
-theme to redraw the slides in its colors.
+theme or SVG logo to redraw the slides in its colors (the welcome slide shows the
+logo).

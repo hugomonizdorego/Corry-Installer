@@ -86,41 +86,40 @@ class SequenceTests(unittest.TestCase):
                 self.assertTrue((module / 'module.desc').exists() or (module / 'CMakeLists.txt').exists(), name)
                 if '@' in name:
                     self.assertIn(name, instances)
-        schemas = {'welcomecheck': 'welcome', 'corrysystem-init': 'corrysystem',
-                   'corrysystem-bootloader': 'corrysystem'}
+        schemas = {'welcomecheck': 'welcome'}
         for config in (PROFILE / 'modules').glob('*.conf'):
             module = schemas.get(config.stem, config.stem)
             schema = ROOT / f'src/modules/{module}/{module}.schema.yaml'
             if schema.exists():
                 jsonschema.Draft7Validator(yaml.safe_load(schema.read_text())).validate(yaml.safe_load(config.read_text()))
         shown = settings['sequence'][0]['show']
-        # Init system and boot loader are two separate pages, in that order.
-        self.assertEqual(shown, ['welcome', 'welcome@check', 'locale', 'keyboard', 'partition', 'users',
-                                 'corrysystem@init', 'corrysystem@bootloader', 'summary'])
-        self.assertEqual(instances['corrysystem@init']['config'], 'corrysystem-init.conf')
-        self.assertEqual(instances['corrysystem@bootloader']['config'], 'corrysystem-bootloader.conf')
-        self.assertFalse((PROFILE / 'modules/corrysystem.conf').exists())
+        # Corry 1.1: no Init system or Boot loader page. The installed system keeps
+        # Debian's defaults, systemd and GRUB.
+        self.assertEqual(shown, ['welcome', 'welcome@check', 'locale', 'keyboard', 'partition', 'users', 'summary'])
+        self.assertEqual(list(instances), ['welcome@check'])
         jobs = settings['sequence'][1]['exec']
-        for removed in ['packagechooser', 'corryprepare', 'corrypackages']:
-            self.assertNotIn(removed, shown + jobs)
-            self.assertFalse((ROOT / 'src/modules' / removed / 'module.desc').exists())
+        for removed in ['packagechooser', 'corryprepare', 'corrypackages', 'corrysystem', 'corryinit', 'corrybootloader']:
+            self.assertNotIn(removed, [name.split('@')[0] for name in shown + jobs])
+            # Corry's own retired modules are gone (packagechooser is upstream's, unused).
+            if removed.startswith('corry'):
+                self.assertFalse((ROOT / 'src/modules' / removed).exists(), removed)
+        for removed in ['corrysystem', 'corrysystem-init', 'corrysystem-bootloader', 'corryinit', 'corrybootloader']:
+            self.assertFalse((PROFILE / f'modules/{removed}.conf').exists(), removed)
         self.assertEqual(jobs[0], 'partition')
-        # The init system is switched after the online repair and before the
-        # initramfs; the alternative boot loader is installed after the initramfs
-        # exists and before GRUB would be configured.
-        order = ['unpackfs', 'users', 'corrycleanup', 'corryupdate', 'corryinit', 'corrygrub', 'initramfs',
-                 'corrybootloader', 'grubcfg', 'bootloader']
+        # GRUB's package is added to the target before the initramfs and the GRUB
+        # configuration; the boot loader is installed last, before unmounting.
+        order = ['unpackfs', 'users', 'corrycleanup', 'corryupdate', 'corrygrub', 'initramfs', 'grubcfg', 'bootloader']
         for before, after in zip(order, order[1:]):
             self.assertLess(jobs.index(before), jobs.index(after), (before, after))
         self.assertEqual(jobs[-1], 'umount')
         build = (ROOT / 'tools/build-corry.sh').read_text()
         for name in shown + jobs + ['finished']:
             self.assertIn(' ' + name.split('@')[0] + ' ', build)
-        # The profile ships the same module settings the modules are tested with.
-        for module, name in [('corrysystem', 'corrysystem-init'), ('corrysystem', 'corrysystem-bootloader'),
-                             ('corryinit', 'corryinit'), ('corrybootloader', 'corrybootloader')]:
-            self.assertEqual((PROFILE / f'modules/{name}.conf').read_text(),
-                             (ROOT / f'src/modules/{module}/{name}.conf').read_text(), name)
+        # Upgrades from 1.0 remove the settings of the removed pages and jobs.
+        for package in ['corry-edukasaun', 'corry-debion']:
+            maintscript = (ROOT / f'debian/{package}.maintscript').read_text()
+            for removed in ['corrysystem-init', 'corrysystem-bootloader', 'corryinit', 'corrybootloader']:
+                self.assertIn(f'rm_conffile /etc/calamares/modules/{removed}.conf 1.1~\n', maintscript)
 
     def test_workflows_have_no_duplicate_keys(self):
         # GitHub rejects a workflow file with a repeated key; PyYAML would keep the last one.
@@ -136,55 +135,17 @@ class SequenceTests(unittest.TestCase):
             data = yaml.load(workflow.read_text(), Loader=Strict)
             self.assertIn('jobs', data, workflow.name)
         corry = yaml.safe_load((ROOT / '.github/workflows/corry.yml').read_text())
-        self.assertEqual(list(corry['jobs']), ['package', 'init-switch', 'e2e', 'release'])
-        self.assertEqual(corry['jobs']['release']['needs'], ['package', 'init-switch', 'e2e'])
-        self.assertEqual(corry['jobs']['init-switch']['strategy']['matrix']['init'], ['sysvinit', 'openrc', 'runit'])
-
-    def test_system_components_options(self):
-        init_page = yaml.safe_load((PROFILE / 'modules/corrysystem-init.conf').read_text())
-        loader_page = yaml.safe_load((PROFILE / 'modules/corrysystem-bootloader.conf').read_text())
-        self.assertEqual((init_page['section'], loader_page['section']), ('init', 'bootloader'))
-        # Each page holds only its own options; the base is filled in per distribution.
-        self.assertNotIn('bootloader', init_page)
-        self.assertNotIn('init', loader_page)
-        self.assertEqual((init_page['base'], loader_page['base']), ('', ''))
-        init, loaders = init_page['init'], loader_page['bootloader']
-        self.assertEqual([o['id'] for o in init], ['systemd', 'sysvinit', 'openrc', 'runit'])
-        self.assertEqual([o['id'] for o in loaders], ['grub', 'systemd-boot', 'refind', 'extlinux'])
-        for group in (init, loaders):
-            self.assertTrue(group[0].get('default'))
-            self.assertFalse(group[0].get('packages'))
-            self.assertNotIn('availableOn', group[0])
-            for option in group[1:]:
-                self.assertFalse(option.get('default'), option['id'])
-                self.assertTrue(option['packages'], option['id'])
-                self.assertTrue(option['description'].isascii())
-                self.assertTrue(set(option['availableOn']) <= {'stable', 'testing'}, option['id'])
-        # Each init option names exactly one provider of /sbin/init (verified after the
-        # switch; OpenRC runs on SysVinit's init), elogind for sessions, and the pieces
-        # systemd used to provide: a session bus, a syslog and cron.
-        for option in init[1:]:
-            providers = [p for p in option['packages'] if p in ('sysvinit-core', 'runit-init')]
-            self.assertEqual(len(providers), 1, option['id'])
-            for needed in ['elogind', 'libpam-elogind', 'dbus-x11', 'rsyslog', 'cron']:
-                self.assertIn(needed, option['packages'], option['id'])
-            self.assertEqual(option['availableOn'], ['stable', 'testing'], option['id'])
-        self.assertEqual(init[2]['packages'][0], 'openrc')
-        by_id = {o['id']: o for o in loaders}
-        self.assertEqual(by_id['systemd-boot']['firmware'], ['efi'])
-        self.assertTrue(by_id['systemd-boot']['needsSystemd'])
-        self.assertEqual(by_id['refind']['firmware'], ['efi'])
-        self.assertEqual(by_id['extlinux']['firmware'], ['bios'])
-        self.assertNotIn('btrfs', by_id['extlinux']['filesystems'])
-        self.assertNotIn('xfs', by_id['refind']['filesystems'])
-        # rEFInd is not in Debian testing; U-Boot is not offered (amd64 packages).
-        self.assertEqual(by_id['refind']['availableOn'], ['stable'])
-        self.assertNotIn('uboot', by_id)
-        self.assertTrue(by_id['grub'].get('secureBoot'))
-        self.assertFalse(any(o.get('secureBoot') for o in loaders[1:]))
-        # The boot loader job has an installer for every alternative on the page.
-        job = load_module('corrybootloader', fake_calamares())
-        self.assertEqual(sorted(job.INSTALLERS), sorted(o['id'] for o in loaders[1:]))
+        self.assertEqual(list(corry['jobs']), ['package', 'e2e', 'release'])
+        self.assertEqual(corry['jobs']['release']['needs'], ['package', 'e2e'])
+        # Real installations of both distributions with UEFI and BIOS, always with
+        # Debian's defaults: systemd and GRUB.
+        matrix = corry['jobs']['e2e']['strategy']['matrix']['include']
+        self.assertEqual(sorted((m['distro'], m['firmware']) for m in matrix),
+                         [('debion', 'bios'), ('debion', 'efi'), ('edukasaun', 'bios'), ('edukasaun', 'efi')])
+        for entry in matrix:
+            self.assertEqual(entry['debian'], {'edukasaun': 'stable', 'debion': 'testing'}[entry['distro']])
+            self.assertNotIn('init', entry)
+            self.assertNotIn('loader', entry)
 
     def test_profile_choices(self):
         modules = PROFILE / 'modules'
@@ -207,7 +168,11 @@ class SequenceTests(unittest.TestCase):
         self.assertEqual((locale['region'], locale['zone']), ('Asia', 'Dili'))
         self.assertFalse(locale['useSystemTimezone'])
         self.assertEqual(locale['geoip']['style'], 'none')
-        self.assertEqual((ROOT / 'VERSION').read_text().strip(), '1.0')
+        self.assertEqual((ROOT / 'VERSION').read_text().strip(), '1.1')
+
+    def test_documented_test_count(self):
+        count = len(re.findall(r'^    def test_', Path(__file__).read_text(), re.M))
+        self.assertIn(f'`tools/test-profile.py` ({count} tests)', (ROOT / 'docs/CORRY-DEVELOPMENT.md').read_text())
 
 
 class BrandingTests(unittest.TestCase):
@@ -268,19 +233,22 @@ class BrandingTests(unittest.TestCase):
                 # GRUB_DISTRIBUTOR (the boot menu name), so updates refresh it.
                 efi = {'edukasaun': 'edukasaun', 'debion': 'debion'}[distro]
                 self.assertEqual(yaml.safe_load((config / 'modules/bootloader.conf').read_text())['efiBootloaderId'], efi)
-                self.assertEqual(yaml.safe_load((config / 'modules/corrybootloader.conf').read_text())['grubEfiDirectory'],
-                                 efi)
                 self.assertEqual(desc['strings']['bootloaderEntryName'], {'edukasaun': 'Edukasaun', 'debion': 'DebION'}[distro])
-                for page in ['corrysystem-init', 'corrysystem-bootloader']:
-                    self.assertEqual(yaml.safe_load((config / f'modules/{page}.conf').read_text())['base'],
-                                     source['debian'], page)
                 self.assertFalse((config / 'modules/packagechooser.conf').exists())
+                # Logo: Edukasaun OS has its own; DebION shows the Corry mark in its colors.
+                # The same file is the window icon and the desktop shortcut icon.
+                logo = {'edukasaun': 'logo.svg', 'debion': 'corry-mark.svg'}[distro]
+                self.assertEqual((desc['images']['productLogo'], desc['images']['productIcon']), (logo, logo))
+                icon = root / 'usr/share/icons/hicolor/scalable/apps/corry-installer.svg'
+                self.assertEqual(icon.read_bytes(), (brand / logo).read_bytes())
+                if source['logo']:
+                    self.assertEqual((brand / logo).read_bytes(),
+                                     (ROOT / f'config/distros/{distro}' / source['logo']).read_bytes())
                 grub = yaml.safe_load((config / 'modules/corrygrub.conf').read_text())
                 self.assertEqual(grub['medium'], '/tmp')
                 self.assertEqual(grub['checkUrl'], source['internet-check-url'])
-                for job in ['corryupdate', 'corryinit', 'corrybootloader']:
-                    self.assertEqual(yaml.safe_load((config / f'modules/{job}.conf').read_text())['checkUrl'],
-                                     source['internet-check-url'], job)
+                self.assertEqual(yaml.safe_load((config / 'modules/corryupdate.conf').read_text())['checkUrl'],
+                                 source['internet-check-url'])
                 self.assertEqual(yaml.safe_load((config / 'modules/unpackfs.conf').read_text())['unpack'][0]['source'],
                                  '/tmp/live/Corry image.squashfs')
                 launcher = (root / 'usr/share/applications/corry-installer.desktop').read_text()
@@ -525,8 +493,22 @@ esac
 
     def test_media_size_advice(self):
         branding = self.branding()
-        self.assertEqual(branding.media_warnings(ROOT / 'config/distros/debion',
-                                                 branding.load(ROOT / 'config/distros/debion')), [])
+        for distro in DISTROS:
+            self.assertEqual(branding.media_warnings(ROOT / f'config/distros/{distro}',
+                                                     branding.load(ROOT / f'config/distros/{distro}')), [], distro)
+        with tempfile.TemporaryDirectory() as temp:
+            # A wide banner as the logo, or a tiny PNG, is reported.
+            folder = Path(temp) / 'wide'
+            shutil.copytree(ROOT / 'config/distros/edukasaun', folder)
+            (folder / 'banner.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 504 152"/>')
+            (folder / 'tiny.png').write_bytes(b'\x89PNG\r\n\x1a\n' + b'\x00\x00\x00\rIHDR' + (64).to_bytes(4, 'big') * 2
+                                              + b'\x08\x02\x00\x00\x00')
+            data = yaml.safe_load((folder / 'distro.yaml').read_text())
+            for logo, message in [('banner.svg', '504x152, not square'), ('tiny.png', 'at least 128x128')]:
+                data['logo'] = logo
+                (folder / 'distro.yaml').write_text(yaml.safe_dump(data))
+                warnings = branding.media_warnings(folder, branding.load(folder))
+                self.assertTrue(any(message in w for w in warnings), warnings)
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp) / 'mine'
             shutil.copytree(ROOT / 'config/distros/debion', folder)
@@ -541,6 +523,31 @@ esac
             self.assertTrue(any('not 16:9' in w for w in warnings), warnings)
             self.assertTrue(any('at least 1280x720' in w for w in warnings), warnings)
             self.assertEqual(branding.image_size(folder / 'slides/welcome.svg'), (800.0, 450.0))
+
+    def test_slides_match_the_generator_and_show_the_logo(self):
+        # The committed illustrations are exactly what tools/generate-default-media.py
+        # draws; Edukasaun OS's welcome image shows its own logo on the screen.
+        spec = importlib.util.spec_from_file_location('corry_media', ROOT / 'tools/generate-default-media.py')
+        media = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(media)
+        branding = self.branding()
+        for distro in DISTROS:
+            folder = ROOT / f'config/distros/{distro}'
+            data = branding.load(folder)
+            logo = folder / data['logo'] if data['logo'].endswith('.svg') else None
+            self.assertEqual(bool(logo), distro == 'edukasaun')
+            for index, (name, draw) in enumerate(media.ART.items()):
+                mark, tone = data['colors'][f'mark-{index % 4 + 1}'], data['colors'][f'tone-{index % 4 + 1}']
+                drawn = draw(mark, tone, logo=logo) if draw is media.welcome else draw(mark, tone)
+                self.assertEqual((folder / 'slides' / name).read_text(), drawn, (distro, name))
+        welcome = (ROOT / 'config/distros/edukasaun/slides/welcome.svg').read_text()
+        self.assertIn('<circle cx="500" cy="500" r="500" fill="#1E88E5"', welcome)
+        self.assertNotIn('<title>', welcome)
+        self.assertNotIn('<svg', welcome.split('<svg', 2)[1][1:])  # no nested <svg> (Qt would not draw it)
+        # The logo itself: square, the blue circle with the white figure.
+        logo = (ROOT / 'config/distros/edukasaun/logo.svg').read_text()
+        self.assertIn('viewBox="0 0 1000 1000"', logo)
+        self.assertEqual(branding.image_size(ROOT / 'config/distros/edukasaun/logo.svg'), (1000.0, 1000.0))
 
     def test_new_distro_tool(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -771,567 +778,8 @@ class UpdateTests(unittest.TestCase):
         self.assertTrue(warnings)
 
 
-class InitTests(unittest.TestCase):
-    """corryinit: switch the init system only when apt removes nothing but systemd."""
-
-    def setup(self, wanted='sysvinit', online=True, removed='systemd-sysv libpam-systemd', install_code=0,
-              owner='sysvinit-core', purge_extra='', configuration=None, download_code=0):
-        calls = []
-        self.timeouts = []
-        system = {'init': {'id': wanted, 'name': wanted, 'default': wanted == 'systemd',
-                           'packages': [] if wanted == 'systemd' else
-                           {'sysvinit': ['sysvinit-core', 'elogind', 'libpam-elogind'],
-                            'runit': ['runit-init', 'elogind', 'libpam-elogind']}[wanted]}}
-
-        def call(args, stdin='', timeout=0):
-            calls.append(args)
-            self.timeouts.append((args, timeout))
-            if 'install' in args and '-s' not in args and 'apt-get' in args:
-                return download_code if '--download-only' in args else install_code
-            return 0
-
-        def process_output(args, callback=None, stdin='', timeout=0):
-            calls.append(args)
-            if '-s' in args and 'install' in args:
-                return ''.join(f'Remv {p} [1]\n' for p in removed.split()) + 'Inst sysvinit-core (3.14 Debian)\n'
-            if '-s' in args and 'purge' in args:
-                requested = args[args.index('purge') + 1:]
-                # Purging systemd itself may drag another package along (purge_extra).
-                # A simulated purge reports "Purg", as real apt does.
-                return ''.join(f'Purg {p} [1]\n' for p in requested) + (purge_extra if 'systemd' in requested else '')
-            if args[0] == 'dpkg-query' and '-W' in args:
-                return 'ii ' if args[-1] in ('systemd-sysv', 'libpam-systemd', 'systemd', 'sysvinit-core', 'sysv-rc') else 'un '
-            if args[0] == 'readlink':
-                return '/usr/sbin/init\n'
-            if args[0] == 'dpkg-query' and '-S' in args:
-                return f'{owner}: /usr/sbin/init\n'
-            return ''
-        temp = tempfile.TemporaryDirectory()
-        root = Path(temp.name)
-        (root / 'etc').mkdir()
-        (root / 'etc/resolv.conf').write_text('# target\n')
-        fake = fake_calamares({'rootMountPoint': temp.name, 'corrySystem': system},
-                              configuration or yaml.safe_load((PROFILE / 'modules/corryinit.conf').read_text()),
-                              call, process_output)
-        module = load_module('corryinit', fake)
-        with patch.object(module, 'online', return_value=online):
-            result = module.run()
-        self.assertFalse((root / 'usr/sbin/policy-rc.d').exists())
-        self.assertEqual((root / 'etc/resolv.conf').read_text(), '# target\n')
-        temp.cleanup()
-        return result, calls, fake
-
-    def test_default_init_changes_nothing(self):
-        result, calls, fake = self.setup('systemd')
-        self.assertIsNone(result)
-        self.assertEqual(calls, [])
-        self.assertEqual(fake.log.warnings, [])
-
-    def test_offline_keeps_systemd(self):
-        result, calls, fake = self.setup(online=False)
-        self.assertIsNone(result)
-        self.assertEqual(calls, [])
-        self.assertIn('offline', fake.log.warnings[0])
-        self.assertEqual(fake.values['corrySystem']['init']['installed'], 'systemd')
-
-    def test_desktop_that_needs_systemd_blocks_the_switch(self):
-        result, calls, fake = self.setup(removed='systemd-sysv gdm3 gnome-shell')
-        self.assertIsNone(result)
-        self.assertFalse(any('install' in c and '-s' not in c for c in calls if 'apt-get' in c))
-        self.assertIn('gdm3', fake.log.warnings[0])
-        self.assertIn('gnome-shell', fake.log.warnings[0])
-        self.assertEqual(fake.values['corrySystem']['init']['installed'], 'systemd')
-
-    def test_installed_gdm_is_refused_before_apt_runs(self):
-        calls = []
-
-        def process_output(args, callback=None, stdin='', timeout=0):
-            calls.append(args)
-            if args[0] == 'dpkg-query' and '-W' in args:
-                return 'ii ' if args[-1] in ('gdm3', 'systemd-sysv') else 'un '
-            return ''
-        with tempfile.TemporaryDirectory() as temp:
-            (Path(temp) / 'etc').mkdir()
-            system = {'init': {'id': 'runit', 'name': 'runit', 'packages': ['runit-init', 'elogind']}}
-            fake = fake_calamares({'rootMountPoint': temp, 'corrySystem': system},
-                                  yaml.safe_load((PROFILE / 'modules/corryinit.conf').read_text()),
-                                  lambda args, *rest: calls.append(args) or 0, process_output)
-            module = load_module('corryinit', fake)
-            with patch.object(module, 'online', return_value=True):
-                self.assertIsNone(module.run())
-        self.assertFalse(any('apt-get' in c and 'clean' not in c for c in calls))
-        self.assertIn('gdm3 need systemd', fake.log.warnings[-1])
-        self.assertEqual(fake.values['corrySystem']['init']['installed'], 'systemd')
-
-    def test_apt_flags_for_debian_testing(self):
-        module = load_module('corryinit', fake_calamares())
-        self.assertIn('--allow-remove-essential', module.APT)  # systemd-sysv is Essential on Debian testing
-        self.assertIn('--no-install-recommends', module.APT)
-
-    def test_switch_then_retire_systemd(self):
-        result, calls, fake = self.setup()
-        self.assertIsNone(result)
-        # The packages are downloaded first; then the switch installs them, with
-        # explicit removal of the installed systemd packages (apt keeps manually
-        # installed packages unless asked), and no time limit.
-        downloads = [c for c in calls if 'apt-get' in c and '--download-only' in c]
-        self.assertEqual(downloads[0][downloads[0].index('install') + 1:],
-                         ['sysvinit-core', 'elogind', 'libpam-elogind', 'systemd-sysv-', 'libpam-systemd-', 'systemd-'])
-        installs = [c for c in calls if 'apt-get' in c and 'install' in c and '--no-download' in c]
-        self.assertEqual(installs[0][installs[0].index('install') + 1:],
-                         ['sysvinit-core', 'elogind', 'libpam-elogind', 'systemd-sysv-', 'libpam-systemd-', 'systemd-'])
-        self.assertIn((installs[0], 0), self.timeouts)
-        self.assertLess(calls.index(downloads[0]), calls.index(installs[0]))
-        simulations = [c for c in calls if 'apt-get' in c and '-s' in c and 'install' in c]
-        self.assertEqual(simulations[0][simulations[0].index('install') + 1:], installs[0][installs[0].index('install') + 1:])
-        purges = [c for c in calls if 'apt-get' in c and 'purge' in c and '-s' not in c]
-        self.assertEqual(len(purges), 1)
-        self.assertEqual(sorted(purges[0][purges[0].index('purge') + 1:]), ['libpam-systemd', 'systemd', 'systemd-sysv'])
-        self.assertEqual(fake.log.warnings, [])
-        self.assertEqual(fake.values['corrySystem']['init']['installed'], 'sysvinit')
-        message = fake.values['corrySystem']['init']['message']
-        self.assertTrue(all(name in message for name in ['removed:', 'systemd-sysv', 'libpam-systemd', 'systemd']), message)
-
-    def test_resolved_stub_link_is_replaced_after_the_switch(self):
-        module = load_module('corryinit', fake_calamares(process_output=lambda args, *rest: 'un '))
-        with tempfile.TemporaryDirectory() as temp:
-            etc = Path(temp) / 'etc'
-            etc.mkdir()
-            (etc / 'resolv.conf').symlink_to('../run/systemd/resolve/stub-resolv.conf')
-            self.assertTrue(module.fix_resolv_conf(temp))
-            self.assertFalse((etc / 'resolv.conf').is_symlink())
-            self.assertIn('systemd-resolved', (etc / 'resolv.conf').read_text())
-            # A regular file, or a link to something else, stays as it is.
-            self.assertFalse(module.fix_resolv_conf(temp))
-        module = load_module('corryinit', fake_calamares(process_output=lambda args, *rest: 'ii '))
-        with tempfile.TemporaryDirectory() as temp:
-            (Path(temp) / 'etc').mkdir()
-            (Path(temp) / 'etc/resolv.conf').symlink_to('../run/systemd/resolve/stub-resolv.conf')
-            self.assertFalse(module.fix_resolv_conf(temp))  # systemd-resolved still installed
-
-    def test_systemd_stays_when_something_still_needs_it(self):
-        # Purging systemd would also remove another package: keep it, drop only what is safe.
-        result, calls, fake = self.setup(purge_extra='Purg something-else [1]\n')
-        purges = [c for c in calls if 'apt-get' in c and 'purge' in c and '-s' not in c]
-        self.assertEqual(len(purges), 1)
-        self.assertEqual(sorted(purges[0][purges[0].index('purge') + 1:]), ['libpam-systemd', 'systemd-sysv'])
-        self.assertTrue(any('stay installed' in w for w in fake.log.warnings))
-        self.assertEqual(fake.values['corrySystem']['init']['installed'], 'sysvinit')
-
-    def test_failed_switch_restores_systemd(self):
-        result, calls, fake = self.setup('runit', install_code=1, owner='systemd-sysv')
-        self.assertIsNone(result)
-        self.assertTrue(any('--fix-broken' in c for c in calls))
-        self.assertIn('keeps systemd', fake.log.warnings[-1])
-        self.assertEqual(fake.values['corrySystem']['init']['installed'], 'systemd')
-        self.assertFalse(any('purge' in c for c in calls))
-
-    def test_failed_download_changes_nothing(self):
-        result, calls, fake = self.setup(download_code=1)
-        self.assertIsNone(result)
-        self.assertFalse(any('--no-download' in c for c in calls))
-        self.assertIn('could not be downloaded', fake.log.warnings[-1])
-        self.assertEqual(fake.values['corrySystem']['init']['installed'], 'systemd')
-
-    def test_unexpected_error_keeps_systemd(self):
-        # removed=None makes the apt simulation fake raise inside the job.
-        result, calls, fake = self.setup(removed=None, owner='systemd-sysv')
-        self.assertIsNone(result)
-        self.assertTrue(any('unexpected AttributeError' in w for w in fake.log.warnings), fake.log.warnings)
-        self.assertEqual(fake.values['corrySystem']['init']['installed'], 'systemd')
-
-    def test_wrong_init_owner_is_reported(self):
-        result, calls, fake = self.setup(owner='systemd-sysv')
-        self.assertIn('/sbin/init still belongs to systemd-sysv', fake.log.warnings[-1])
-        self.assertFalse(any('purge' in c and '-s' not in c for c in calls))
-        # OpenRC's list starts with openrc, but /sbin/init belongs to sysvinit-core: that is right.
-        module = load_module('corryinit', fake_calamares())
-        self.assertEqual([p for p in ['openrc', 'sysvinit-core', 'elogind'] if p in module.INIT_PROVIDERS], ['sysvinit-core'])
-
-    def test_openrc_replaces_sysv_rc_and_apt_refusals_are_explained(self):
-        calls = []
-
-        def process_output(args, callback=None, stdin='', timeout=0):
-            calls.append(args)
-            if '-s' in args and 'install' in args:
-                raise subprocess.CalledProcessError(100, args, output='E: Unable to satisfy dependencies. Reached two '
-                                                    'conflicting assignments:\n   1. systemd-sysv:amd64 is selected for install\n')
-            if args[0] == 'dpkg-query' and '-W' in args:
-                return 'ii ' if args[-1] in ('systemd-sysv', 'sysv-rc') else 'un '
-            return ''
-        with tempfile.TemporaryDirectory() as temp:
-            (Path(temp) / 'etc').mkdir()
-            system = {'init': {'id': 'openrc', 'name': 'OpenRC', 'packages': ['openrc', 'sysvinit-core', 'elogind']}}
-            fake = fake_calamares({'rootMountPoint': temp, 'corrySystem': system},
-                                  yaml.safe_load((PROFILE / 'modules/corryinit.conf').read_text()),
-                                  lambda args, *rest: 0, process_output)
-            module = load_module('corryinit', fake)
-            with patch.object(module, 'online', return_value=True):
-                self.assertIsNone(module.run())
-        simulation = [c for c in calls if '-s' in c][0]
-        self.assertEqual(simulation[simulation.index('install') + 1:], ['openrc', 'sysvinit-core', 'elogind', 'systemd-sysv-', 'sysv-rc-'])
-        self.assertIn('systemd-sysv:amd64 is selected for install', fake.log.warnings[-1])
-        self.assertIn('keeps systemd', fake.log.warnings[-1])
-        module = load_module('corryinit', fake_calamares())
-        self.assertTrue(module.allowed_removal('systemd-timesyncd', set()))
-        self.assertTrue(module.allowed_removal('libsystemd-shared', set()))
-        self.assertTrue(module.allowed_removal('systemd', set()))
-        self.assertFalse(module.allowed_removal('systemd-boot-manager-x', set()) is False)  # family prefix
-        self.assertFalse(module.allowed_removal('gdm3', set()))
-        self.assertFalse(module.allowed_removal('network-manager', set()))
-
-
 class BootLoaderTests(unittest.TestCase):
-    """corrybootloader: install an alternative loader, remove GRUB, or fall back to GRUB."""
-
-    def make_root(self, temp, efi=True):
-        root = Path(temp)
-        for relative in ['boot/vmlinuz-6.12.0-1-amd64', 'boot/initrd.img-6.12.0-1-amd64', 'boot/vmlinuz-6.11.0-1-amd64',
-                         'boot/initrd.img-6.11.0-1-amd64', 'boot/grub/grub.cfg', 'etc/default/grub', 'etc/grub.d/40_custom',
-                         'usr/lib/EXTLINUX/mbr.bin', 'usr/lib/EXTLINUX/gptmbr.bin',
-                         'usr/share/refind/refind/refind_x64.efi', 'usr/share/refind/refind/drivers_x64/ext4_x64.efi',
-                         'usr/share/refind/refind/drivers_x64/btrfs_x64.efi', 'usr/share/refind/refind/icons/os_linux.png']:
-            (root / relative).parent.mkdir(parents=True, exist_ok=True)
-            (root / relative).write_text('x')
-        (root / 'etc/machine-id').write_text('0123456789abcdef0123456789abcdef\n')
-        (root / 'etc/resolv.conf').write_text('# target\n')
-        if efi:
-            (root / 'boot/efi/EFI/debian').mkdir(parents=True)
-            (root / 'boot/efi/EFI/debian/grubx64.efi').write_bytes(b'GRUB binary')
-            (root / 'boot/efi/EFI/BOOT').mkdir(parents=True)
-            (root / 'boot/efi/EFI/BOOT/BOOTX64.EFI').write_bytes(b'GRUB fallback')
-        return root
-
-    def partitions(self, efi=True, fs='btrfs', separate_boot=False, esp_claimed=True):
-        parts = [{'device': '/dev/sda2', 'fs': fs, 'mountPoint': '/', 'uuid': 'root-uuid'},
-                 {'device': '/dev/sda3', 'fs': 'linuxswap', 'mountPoint': '', 'uuid': 'swap-uuid', 'claimed': True}]
-        if efi:
-            parts.insert(0, {'device': '/dev/sda1', 'fs': 'fat32', 'mountPoint': '/boot/efi', 'uuid': 'ESP1-2345',
-                             'partuuid': 'esp-partuuid', 'claimed': esp_claimed})
-        if separate_boot:
-            parts.append({'device': '/dev/sda4', 'fs': 'ext4', 'mountPoint': '/boot', 'uuid': 'boot-uuid'})
-        return parts
-
-    def setup(self, temp, loader='systemd-boot', firmware='efi', fs='btrfs', online=True, bootctl_code=0,
-              kernel_install=False, separate_boot=False, packages=None, esp_claimed=True, extra=None,
-              parted_listing='', partitions=None):
-        root = self.make_root(temp, efi=firmware == 'efi')
-        hosts = []
-        calls = []
-        system = {'bootloader': {'id': loader, 'name': loader, 'default': loader == 'grub',
-                                 'packages': packages if packages is not None else
-                                 {'grub': [], 'systemd-boot': ['systemd-boot'], 'refind': ['refind'],
-                                  'extlinux': ['extlinux', 'syslinux-common']}[loader]}}
-        values = {'rootMountPoint': temp, 'corrySystem': system, 'firmwareType': firmware,
-                  'efiSystemPartition': '/boot/efi',
-                  'partitions': partitions or self.partitions(firmware == 'efi', fs, separate_boot, esp_claimed),
-                  'btrfsRootSubvolume': '@' if fs == 'btrfs' else '', 'branding': {'bootloaderEntryName': 'Edukasaun OS'}}
-        values.update(extra or {})
-
-        def call(args, stdin='', timeout=0):
-            calls.append(args)
-            if args[0] == 'bootctl':
-                if bootctl_code == 0 or '--no-variables' in args:
-                    (root / 'boot/efi/EFI/systemd').mkdir(parents=True, exist_ok=True)
-                    (root / 'boot/efi/EFI/systemd/systemd-bootx64.efi').write_text('systemd-boot')
-                    (root / 'boot/efi/EFI/BOOT/BOOTX64.EFI').write_bytes(b'systemd-boot copy')
-                    return 0
-                return 1
-            if args[0] == 'sh' and 'command -v kernel-install' in args[-1]:
-                return 0 if kernel_install else 1
-            if args[0] == 'kernel-install':
-                (root / 'boot/efi/loader/entries').mkdir(parents=True, exist_ok=True)
-                (root / f'boot/efi/loader/entries/id-{args[2]}.conf').write_text('title x\n')
-                return 0
-            if args[0] == 'extlinux':
-                (root / 'boot/extlinux/ldlinux.sys').write_text('x')
-                return 0
-            return 0
-
-        def process_output(args, callback=None, stdin='', timeout=0):
-            calls.append(args)
-            if args[0] == 'dpkg-query':
-                return 'ii ' if args[-1] in ('grub-pc', 'grub-efi-amd64', 'grub2-common', 'grub-common', 'shim-signed',
-                                             'systemd-boot', 'refind') else 'un '
-            if args[0] == 'dpkg':
-                return 'amd64\n'
-            return ''
-
-        def host(args, timeout=0):
-            hosts.append(args)
-            stdout = 'gpt\n' if args[0] == 'blkid' and firmware == 'efi' else 'dos\n' if args[0] == 'blkid' else ''
-            if args[0] == 'efibootmgr' and '-v' in args:
-                # Our ESP holds GRUB's entry and Windows; another disk has its own Debian.
-                stdout = ('BootOrder: 0001,0002,0003\n'
-                          'Boot0001* debian\tHD(1,GPT,esp-partuuid,0x800,0x96000)/File(\\EFI\\debian\\shimx64.efi)\n'
-                          'Boot0002* Windows Boot Manager\tHD(1,GPT,esp-partuuid,0x800,0x96000)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)\n'
-                          'Boot0003* debian\tHD(1,GPT,other-disk,0x800,0x96000)/File(\\EFI\\debian\\shimx64.efi)\n')
-            if args[0] == 'parted' and '-m' in args:
-                stdout = parted_listing
-            return types.SimpleNamespace(returncode=0, stdout=stdout)
-        fake = fake_calamares(values, yaml.safe_load((PROFILE / 'modules/corrybootloader.conf').read_text()), call,
-                              process_output)
-        module = load_module('corrybootloader', fake)
-        with patch.object(module, 'online', return_value=online), patch.object(module, 'host', side_effect=host):
-            result = module.run()
-        self.assertFalse((root / 'usr/sbin/policy-rc.d').exists())
-        self.assertEqual((root / 'etc/resolv.conf').read_text(), '# target\n')
-        return result, calls, hosts, fake, root
-
-    def test_grub_default_changes_nothing(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'grub')
-            self.assertIsNone(result)
-            self.assertEqual(calls, [])
-            self.assertTrue((root / 'boot/grub/grub.cfg').exists())
-
-    def test_offline_falls_back_to_grub(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'refind', online=False)
-            self.assertIsNone(result)
-            self.assertEqual(calls, [])
-            self.assertIn('offline', fake.log.warnings[0])
-            self.assertIn('GRUB is installed instead', fake.log.warnings[0])
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'grub')
-
-    def test_firmware_mismatch_falls_back_to_grub(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'systemd-boot', firmware='bios')
-            self.assertIn('needs UEFI', fake.log.warnings[0])
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'grub')
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'extlinux', firmware='efi')
-            self.assertIn('BIOS boot loader', fake.log.warnings[0])
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'grub')
-
-    def test_systemd_boot_without_kernel_install_and_grub_removal(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'systemd-boot')
-            self.assertIsNone(result)
-            self.assertEqual(fake.log.warnings, [])
-            cmdline = (root / 'etc/kernel/cmdline').read_text()
-            self.assertEqual(cmdline.split(), ['quiet', 'root=UUID=root-uuid', 'rootflags=subvol=@', 'resume=UUID=swap-uuid', 'rw'])
-            esp = root / 'boot/efi'
-            self.assertIn('timeout 5', (esp / 'loader/loader.conf').read_text())
-            entries = sorted(p.name for p in (esp / 'loader/entries').glob('*.conf'))
-            self.assertEqual(entries, ['0123456789abcdef0123456789abcdef-6.11.0-1-amd64.conf',
-                                       '0123456789abcdef0123456789abcdef-6.12.0-1-amd64.conf'])
-            entry = (esp / 'loader/entries' / entries[1]).read_text()
-            self.assertIn('title Edukasaun OS', entry)
-            self.assertIn('linux /0123456789abcdef0123456789abcdef/6.12.0-1-amd64/linux', entry)
-            self.assertIn('options quiet root=UUID=root-uuid rootflags=subvol=@', entry)
-            self.assertTrue((esp / '0123456789abcdef0123456789abcdef/6.12.0-1-amd64/initrd').exists())
-            for hook in ['etc/kernel/postinst.d/zz-corry-systemd-boot', 'etc/initramfs/post-update.d/zz-corry-systemd-boot',
-                         'etc/kernel/postrm.d/zz-corry-systemd-boot']:
-                self.assertTrue(os.access(root / hook, os.X_OK), hook)
-            # GRUB is gone: packages purged, files and, on this installation's freshly
-            # formatted EFI partition, its EFI directory and its own NVRAM entry.
-            purges = [c for c in calls if 'apt-get' in c and 'purge' in c]
-            self.assertEqual(len(purges), 1)
-            self.assertEqual(sorted(purges[0][purges[0].index('purge') + 1:]),
-                             ['grub-common', 'grub-efi-amd64', 'grub-pc', 'grub2-common', 'shim-signed'])
-            for gone in ['boot/grub', 'etc/default/grub', 'etc/grub.d', 'boot/efi/EFI/debian']:
-                self.assertFalse((root / gone).exists(), gone)
-            self.assertTrue((esp / 'EFI/systemd/systemd-bootx64.efi').exists())
-            self.assertTrue((esp / 'EFI/BOOT/BOOTX64.EFI').exists())  # systemd-boot's own copy stays
-            self.assertIn(['efibootmgr', '-b', '0001', '-B'], hosts)
-            self.assertFalse(any(h[:3] == ['efibootmgr', '-b', '0002'] for h in hosts))  # Windows stays
-            self.assertFalse(any(h[:3] == ['efibootmgr', '-b', '0003'] for h in hosts))  # another disk's Debian stays
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'systemd-boot')
-            self.assertIn('GRUB removed', fake.values['corrySystem']['bootloader']['message'])
-
-    def test_reused_efi_partition_keeps_other_systems(self):
-        # Installed next to another Debian on its EFI partition: EFI/debian is that
-        # system's (GRUB is not written to the ESP before this job), so it stays.
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'systemd-boot', esp_claimed=False)
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'systemd-boot')
-            self.assertTrue((root / 'boot/efi/EFI/debian/grubx64.efi').exists())
-            self.assertFalse(any(h[:2] == ['efibootmgr', '-b'] for h in hosts))
-            self.assertFalse((root / 'boot/grub').exists())  # the target's own GRUB files are removed
-            self.assertTrue(any('apt-get' in c and 'purge' in c for c in calls))
-
-    def assert_falls_back(self, fake, calls, words):
-        self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'grub')
-        self.assertIn(words, fake.log.warnings[-1])
-        self.assertIn('GRUB is installed instead', fake.log.warnings[-1])
-        self.assertFalse(any('apt-get' in c for c in calls), calls)  # checked before anything is downloaded
-
-    def test_32_bit_uefi_keeps_grub(self):
-        with tempfile.TemporaryDirectory() as temp:
-            module = load_module('corrybootloader', fake_calamares())
-            with patch.object(Path, 'read_text', return_value='32\n'):
-                self.assertEqual(module.efi_bits(), '32')
-        with tempfile.TemporaryDirectory() as temp:
-            root = self.make_root(temp)
-            values = {'rootMountPoint': temp, 'firmwareType': 'efi', 'efiSystemPartition': '/boot/efi',
-                      'partitions': self.partitions(fs='ext4'),
-                      'corrySystem': {'bootloader': {'id': 'systemd-boot', 'name': 'systemd-boot',
-                                                     'packages': ['systemd-boot']}}}
-            calls = []
-            fake = fake_calamares(values, {}, lambda args, *rest: calls.append(args) or 0)
-            module = load_module('corrybootloader', fake)
-            with patch.object(module, 'efi_bits', return_value='32'):
-                self.assertIsNone(module.run())
-            self.assert_falls_back(fake, calls, '32-bit UEFI')
-
-    def test_unsuitable_layouts_keep_grub(self):
-        encrypted = self.partitions(fs='ext4')
-        encrypted[1]['luksMapperName'] = 'luks-root'
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'refind', partitions=encrypted)
-            self.assert_falls_back(fake, calls, 'encrypted /boot')
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'refind', fs='xfs')
-            self.assert_falls_back(fake, calls, 'cannot read a xfs /boot')
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'extlinux', firmware='bios', fs='btrfs')
-            self.assert_falls_back(fake, calls, 'cannot read a btrfs /boot')
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(
-                temp, 'extlinux', firmware='bios', fs='ext4',
-                extra={'osproberLines': ['/dev/sda1:Windows 10:Windows:chain']})
-            self.assert_falls_back(fake, calls, 'another operating system (Windows 10)')
-        logical = self.partitions(efi=False, fs='ext4')
-        logical[0]['device'] = '/dev/sda5'
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'extlinux', firmware='bios', partitions=logical)
-            self.assert_falls_back(fake, calls, 'logical partition')
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(
-                temp, 'extlinux', firmware='bios', fs='ext4',
-                parted_listing='BYT;\n/dev/sda:100GB:scsi:512:512:msdos:Disk:;\n1:1MB:500MB:499MB:ntfs::boot;\n'
-                               '2:500MB:90GB:89GB:ext4::;\n')
-            self.assert_falls_back(fake, calls, 'partition 1 of /dev/sda is the active')
-
-    def test_unexpected_error_restores_grub(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = self.make_root(temp)
-            values = {'rootMountPoint': temp, 'firmwareType': 'efi', 'efiSystemPartition': '/boot/efi',
-                      'partitions': self.partitions(fs='ext4'),
-                      'corrySystem': {'bootloader': {'id': 'refind', 'name': 'rEFInd', 'packages': ['refind']}}}
-            calls = []
-            purged = set()
-
-            def call(args, stdin='', timeout=0):
-                calls.append(args)
-                if 'purge' in args:
-                    purged.update(args[args.index('purge') + 1:])
-                    if 'grub-common' in args:
-                        raise RuntimeError('unexpected')  # after GRUB's packages are gone
-                return 0
-
-            def output(args, *rest):
-                if args[0] == 'dpkg-query':
-                    return 'un ' if args[-1] in purged else 'ii '
-                return 'amd64\n' if args[0] == 'dpkg' else ''
-            fake = fake_calamares(values, {}, call, output)
-            module = load_module('corrybootloader', fake)
-            with patch.object(module, 'online', return_value=True), \
-                    patch.object(module, 'host', return_value=types.SimpleNamespace(returncode=0, stdout='')):
-                self.assertIsNone(module.run())
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'grub')
-            self.assertIn('unexpected RuntimeError', fake.log.warnings[-1])
-            restore = [c for c in calls if 'install' in c and 'grub-common' in c]
-            self.assertTrue(restore, calls)
-
-    def test_systemd_boot_with_kernel_install(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'systemd-boot', kernel_install=True)
-            adds = [c for c in calls if c[0] == 'kernel-install']
-            self.assertEqual([c[2] for c in adds], ['6.12.0-1-amd64', '6.11.0-1-amd64'])
-            self.assertEqual(adds[0][3:], ['/boot/vmlinuz-6.12.0-1-amd64', '/boot/initrd.img-6.12.0-1-amd64'])
-            self.assertFalse((root / 'etc/kernel/postinst.d/zz-corry-systemd-boot').exists())
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'systemd-boot')
-
-    def test_failed_alternative_keeps_grub_and_leaves_nothing_behind(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'systemd-boot', bootctl_code=1)
-            # The second bootctl attempt (--no-variables) succeeds in this scenario; make it fail too.
-        with tempfile.TemporaryDirectory() as temp:
-            root = self.make_root(temp)
-            values = {'rootMountPoint': temp, 'firmwareType': 'efi', 'efiSystemPartition': '/boot/efi',
-                      'partitions': self.partitions(), 'btrfsRootSubvolume': '@',
-                      'corrySystem': {'bootloader': {'id': 'systemd-boot', 'name': 'systemd-boot', 'packages': ['systemd-boot']}}}
-            calls = []
-
-            def call(args, stdin='', timeout=0):
-                calls.append(args)
-                return 1 if args[0] == 'bootctl' else 0
-            fake = fake_calamares(values, {}, call, lambda args, *rest: 'ii ' if args[0] == 'dpkg-query' else '')
-            module = load_module('corrybootloader', fake)
-            with patch.object(module, 'online', return_value=True), \
-                    patch.object(module, 'host', return_value=types.SimpleNamespace(returncode=0, stdout='')):
-                self.assertIsNone(module.run())
-            self.assertIn('bootctl could not install systemd-boot', fake.log.warnings[0])
-            self.assertIn('GRUB is installed instead', fake.log.warnings[0])
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'grub')
-            purges = [c for c in calls if 'apt-get' in c and 'purge' in c]
-            self.assertEqual(purges[0][-1], 'systemd-boot')  # the half-installed alternative, not GRUB
-            self.assertTrue((root / 'boot/grub/grub.cfg').exists())
-            self.assertTrue((root / 'boot/efi/EFI/debian/grubx64.efi').exists())
-
-    def test_refind_is_copied_to_both_efi_paths(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'refind', fs='ext4')
-            self.assertEqual(fake.log.warnings, [])
-            esp = root / 'boot/efi'
-            for path in ['EFI/refind/refind_x64.efi', 'EFI/refind/refind.conf', 'EFI/refind/drivers_x64/ext4_x64.efi',
-                         'EFI/refind/icons/os_linux.png', 'EFI/BOOT/BOOTX64.EFI', 'EFI/BOOT/refind.conf',
-                         'EFI/BOOT/drivers_x64/ext4_x64.efi']:
-                self.assertTrue((esp / path).exists(), path)
-            self.assertFalse((esp / 'EFI/refind/drivers_x64/btrfs_x64.efi').exists())
-            self.assertEqual((esp / 'EFI/BOOT/BOOTX64.EFI').read_text(), 'x')  # rEFInd, not GRUB's copy
-            conf = (root / 'boot/refind_linux.conf').read_text().splitlines()
-            self.assertEqual(conf[0], '"Boot with standard options"  "quiet root=UUID=root-uuid resume=UUID=swap-uuid rw"')
-            self.assertIn('single', conf[1])
-            self.assertEqual(conf[2], '"Boot with minimal options"   "ro root=UUID=root-uuid"')
-            self.assertTrue(any(h[:2] == ['efibootmgr', '-c'] and 'rEFInd Boot Manager' in h for h in hosts))
-            self.assertFalse((esp / 'EFI/debian').exists())
-            preseed = [c for c in calls if c[0] == 'sh' and 'debconf-set-selections' in c[-1]]
-            self.assertTrue(preseed)
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'refind')
-
-    def test_extlinux_on_bios(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'extlinux', firmware='bios', fs='ext4')
-            self.assertEqual(fake.log.warnings, [])
-            conf = (root / 'boot/extlinux/extlinux.conf').read_text()
-            self.assertIn('LINUX /boot/vmlinuz-6.12.0-1-amd64', conf)
-            self.assertIn('INITRD /boot/initrd.img-6.12.0-1-amd64', conf)
-            self.assertIn('APPEND quiet root=UUID=root-uuid resume=UUID=swap-uuid rw', conf)
-            self.assertLess(conf.index('6.12.0'), conf.index('6.11.0'))
-            self.assertIn(['extlinux', '--install', '/boot/extlinux'], calls)
-            dd = [h for h in hosts if h[0] == 'dd'][0]
-            self.assertIn('of=/dev/sda', dd)
-            self.assertTrue(dd[1].endswith('usr/lib/EXTLINUX/mbr.bin'))
-            self.assertIn(['parted', '-s', '/dev/sda', 'set', '2', 'boot', 'on'], hosts)
-            self.assertTrue(os.access(root / 'etc/kernel/postinst.d/zz-corry-extlinux', os.X_OK))
-            self.assertFalse((root / 'boot/grub').exists())
-            self.assertEqual(fake.values['corrySystem']['bootloader']['id'], 'extlinux')
-
-    def test_extlinux_with_separate_boot_uses_relative_paths(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'extlinux', firmware='bios', fs='btrfs', separate_boot=True)
-            conf = (root / 'boot/extlinux/extlinux.conf').read_text()
-            self.assertIn('LINUX /vmlinuz-6.12.0-1-amd64', conf)
-            self.assertIn('rootflags=subvol=@', conf)
-            self.assertIn(['parted', '-s', '/dev/sda', 'set', '4', 'boot', 'on'], hosts)
-
-    def test_refind_minimal_entry_keeps_the_btrfs_subvolume(self):
-        with tempfile.TemporaryDirectory() as temp:
-            result, calls, hosts, fake, root = self.setup(temp, 'refind', fs='btrfs')
-            conf = (root / 'boot/refind_linux.conf').read_text().splitlines()
-            self.assertEqual(conf[2], '"Boot with minimal options"   "ro root=UUID=root-uuid rootflags=subvol=@"')
-
-    def test_helpers(self):
-        module = load_module('corrybootloader', fake_calamares())
-        self.assertEqual(module.disk_of('/dev/sda3'), ('/dev/sda', 3))
-        self.assertEqual(module.disk_of('/dev/nvme0n1p2'), ('/dev/nvme0n1', 2))
-        self.assertEqual(module.disk_of('/dev/mmcblk0p1'), ('/dev/mmcblk0', 1))
-        self.assertEqual(module.disk_of('/dev/vda'), (None, None))
-        versions = ['6.1.0-25-amd64', '6.12.0-1-amd64', '6.9.7+bpo-amd64']
-        self.assertEqual(sorted(versions, key=module.version_key), ['6.1.0-25-amd64', '6.9.7+bpo-amd64', '6.12.0-1-amd64'])
+    """Corry 1.1 installs GRUB, Debian's default boot loader, on every computer."""
 
     def test_bios_install_gets_grub_in_the_mbr(self):
         # The partition module always sets efiSystemPartition, also on BIOS. The
@@ -1354,16 +802,48 @@ class BootLoaderTests(unittest.TestCase):
         self.assertEqual(installs[0][-1], '/dev/sda')
         self.assertFalse(any('Cannot install BIOS bootloader' in w for w in fake.log.warnings), fake.log.warnings)
 
-    def test_grub_modules_step_aside_for_another_loader(self):
-        for name in ['grubcfg', 'bootloader']:
-            fake = fake_calamares({'corrySystem': {'bootloader': {'id': 'refind'}}, 'firmwareType': 'efi',
-                                   'rootMountPoint': '/nowhere'})
-            module = load_module(name, fake)
-            self.assertIsNone(module.run(), name)
-            self.assertEqual(fake.log.warnings, [], name)
-            # With GRUB chosen (or after a fallback) the modules work as before.
-            fake = fake_calamares({'corrySystem': {'bootloader': {'id': 'grub'}}, 'firmwareType': 'bios'})
-            self.assertFalse(load_module(name, fake).corry_other_bootloader(), name)
+    def test_uefi_install_puts_shim_on_the_removable_path_and_survives_full_nvram(self):
+        configuration = yaml.safe_load((PROFILE / 'modules/bootloader.conf').read_text())
+        configuration['efiBootloaderId'] = 'edukasaun'
+        for shim in (True, False):
+            with tempfile.TemporaryDirectory() as root:
+                ids = Path(root) / 'boot/efi/EFI/edukasaun'
+                ids.mkdir(parents=True)
+                for name in ['grubx64.efi', 'grub.cfg'] + (['shimx64.efi', 'mmx64.efi'] if shim else []):
+                    (ids / name).write_text(name)
+                calls = []
+
+                def call(args, *rest):
+                    calls.append(list(args))
+                    # The firmware refuses the first boot entry (full NVRAM).
+                    if args[0].endswith('grub-install') and '--no-nvram' not in args:
+                        raise subprocess.CalledProcessError(1, args)
+                    return 0
+                values = {'firmwareType': 'efi', 'efiSystemPartition': '/boot/efi', 'rootMountPoint': root,
+                          'partitions': [{'device': '/dev/sda2', 'fs': 'btrfs', 'mountPoint': '/', 'uuid': 'root-uuid'},
+                                         {'device': '/dev/sda1', 'fs': 'fat32', 'mountPoint': '/boot/efi', 'uuid': 'E'}]}
+                fake = fake_calamares(values, configuration, call)
+                module = load_module('bootloader', fake)
+                module.check_target_env_call = call
+                with patch.object(module, 'run_grub_mkconfig', lambda *args: None), \
+                        patch.object(module, 'get_grub_efi_parameters', lambda: ('x86_64-efi', 'grubx64.efi', 'BOOTX64.EFI')):
+                    module.install_grub('/boot/efi', 'efi', False)
+                installs = [c for c in calls if c[0].endswith('grub-install')]
+                self.assertEqual([c[-1] for c in installs], ['--force', '--no-nvram'], calls)
+                self.assertIn('--bootloader-id=edukasaun', installs[0])
+                self.assertTrue(any('without an NVRAM entry' in w for w in fake.log.warnings), fake.log.warnings)
+                removable = Path(root) / 'boot/efi/EFI/boot'
+                # With shim-signed, shim starts first (Secure Boot); otherwise GRUB itself.
+                self.assertEqual((removable / 'BOOTX64.EFI').read_text(), 'shimx64.efi' if shim else 'grubx64.efi')
+                expected = ['BOOTX64.EFI', 'grub.cfg', 'grubx64.efi', 'mmx64.efi'] if shim else ['BOOTX64.EFI']
+                self.assertEqual(sorted(p.name for p in removable.iterdir()), expected)
+
+    def test_grub_modules_never_skip(self):
+        # 1.0 let another boot loader replace GRUB; 1.1 always installs GRUB.
+        for name in ['grubcfg', 'bootloader', 'corrygrub']:
+            text = (ROOT / f'src/modules/{name}/main.py').read_text()
+            self.assertNotIn('corrySystem', text, name)
+            self.assertNotIn('corry_other_bootloader', text, name)
 
 
 class PreflightTests(unittest.TestCase):

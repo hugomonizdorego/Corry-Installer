@@ -1,2 +1,8 @@
 # The 0.3 System page settings, split into two pages in 1.0.
 rm_conffile /etc/calamares/modules/corrysystem.conf 1.0~
+# The 1.0 Init system and Boot loader pages and their jobs, removed in 1.1:
+# the installed system always uses Debian's defaults, systemd and GRUB.
+rm_conffile /etc/calamares/modules/corrysystem-init.conf 1.1~
+rm_conffile /etc/calamares/modules/corrysystem-bootloader.conf 1.1~
+rm_conffile /etc/calamares/modules/corryinit.conf 1.1~
+rm_conffile /etc/calamares/modules/corrybootloader.conf 1.1~

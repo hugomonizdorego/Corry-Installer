@@ -126,72 +126,11 @@ jobs:
           path: obj-*/loadmodule
           retention-days: 7
 
-  init-switch:
-    # The corryinit job, for real, on a live-like Debian system, for every init
-    # system on both bases: it must refuse while GDM is installed, and otherwise
-    # switch, verify /sbin/init, purge systemd and keep the desktop. Every
-    # package the Init system and Boot loader pages offer must be in the archive.
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        debian: [stable, testing]
-        init: [sysvinit, openrc, runit]
-    container: debian:${{ matrix.debian }}
-    env:
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - run: apt-get update && apt-get install -y git ca-certificates python3 python3-yaml
-      - uses: actions/checkout@v4
-      - name: Every offered package exists in Debian ${{ matrix.debian }}
-        run: python3 tools/ci/check-availability.py ${{ matrix.debian }}
-      - name: Live-like system with systemd, logind, NetworkManager, LightDM, an Xfce desktop, PipeWire and GDM
-        run: |
-          apt-get install -y --no-install-recommends systemd-sysv libpam-systemd dbus-user-session polkitd network-manager \
-            lightdm lightdm-gtk-greeter xfce4-session xfce4-panel xfdesktop4 thunar pipewire-pulse wireplumber gdm3
-      - name: The ${{ matrix.init }} option exactly as the Init system page offers it
-        run: |
-          python3 - ${{ matrix.init }} ${{ matrix.debian }} <<'EOF'
-          import json, sys, yaml
-          page = yaml.safe_load(open('config/corry/modules/corrysystem-init.conf'))
-          option = next(o for o in page['init'] if o['id'] == sys.argv[1])
-          assert sys.argv[2] in option['availableOn'], option
-          json.dump({'corrySystem': {'init': option}}, open('storage.json', 'w'))
-          EOF
-      - name: With GDM installed the switch is refused and systemd stays
-        run: |
-          python3 tools/ci/run-job.py corryinit --root / --allow-live-root --storage storage.json | tee out.txt
-          grep -q 'gdm3.* need systemd' out.txt
-          test "$(readlink -f /sbin/init)" = /usr/lib/systemd/systemd
-          python3 -c "import json; s = json.load(open('storage.json')); assert s['corrySystem']['init']['installed'] == 'systemd', s"
-      - name: Without GDM the switch succeeds, /sbin/init belongs to ${{ matrix.init }} and systemd is purged
-        run: |
-          # Take GNOME out completely (gnome-shell itself needs systemd, so the job would refuse again).
-          apt-get purge -y gdm3 gnome-shell gnome-shell-common gnome-session gnome-session-bin gnome-session-common \
-            gnome-settings-daemon gnome-settings-daemon-common mutter-common && apt-get autoremove --purge -y
-          python3 tools/ci/run-job.py corryinit --root / --allow-live-root --storage storage.json | tee out.txt
-          packages=$(python3 -c "import json; print(' '.join(json.load(open('storage.json'))['corrySystem']['init']['packages']))")
-          provider=sysvinit-core
-          case " $packages " in *" runit-init "*) provider=runit-init;; esac
-          # The package that ships /usr/sbin/init itself (runit's is a link to runit's runit-init).
-          dpkg-query -S /usr/sbin/init | grep -q "^$provider:"
-          for p in $packages; do
-            test "$(dpkg-query -W -f='${db:Status-Abbrev}' $p 2>/dev/null)" = "ii " || { echo "$p is not installed"; exit 1; }
-          done
-          for p in systemd-sysv libpam-systemd systemd; do
-            test "$(dpkg-query -W -f='${db:Status-Abbrev}' $p 2>/dev/null)" != "ii " || { echo "$p is still installed"; exit 1; }
-          done
-          # The desktop is still complete.
-          for p in lightdm lightdm-gtk-greeter xfce4-session xfce4-panel thunar network-manager polkitd pipewire-pulse; do
-            test "$(dpkg-query -W -f='${db:Status-Abbrev}' $p 2>/dev/null)" = "ii " || { echo "$p was removed"; exit 1; }
-          done
-          python3 -c "import json; s = json.load(open('storage.json')); assert s['corrySystem']['init']['installed'] == '${{ matrix.init }}', s"
-          dpkg --audit
-
   e2e:
     # A real installation with the packaged job modules, in installer order,
-    # into a disk image; then the disk is booted in QEMU and must report its
-    # init system and root filesystem (tools/ci/e2e-install.sh).
+    # into a disk image, for both distributions with UEFI and BIOS; then the
+    # disk is booted in QEMU and must report systemd and its root filesystem
+    # (tools/ci/e2e-install.sh). GRUB is checked in the EFI partition or the MBR.
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -199,12 +138,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {debian: stable, distro: edukasaun, firmware: efi, init: systemd, loader: grub, fs: btrfs}
-          - {debian: testing, distro: debion, firmware: efi, init: systemd, loader: grub, fs: btrfs}
-          - {debian: stable, distro: edukasaun, firmware: bios, init: systemd, loader: grub, fs: ext4}
-          - {debian: stable, distro: edukasaun, firmware: efi, init: sysvinit, loader: grub, fs: btrfs}
-          - {debian: testing, distro: debion, firmware: efi, init: systemd, loader: systemd-boot, fs: btrfs}
-    name: e2e (${{ matrix.distro }}, ${{ matrix.firmware }}, ${{ matrix.init }}, ${{ matrix.loader }}, ${{ matrix.fs }})
+          - {debian: stable, distro: edukasaun, firmware: efi, fs: btrfs}
+          - {debian: testing, distro: debion, firmware: efi, fs: btrfs}
+          - {debian: stable, distro: edukasaun, firmware: bios, fs: ext4}
+          - {debian: testing, distro: debion, firmware: bios, fs: ext4}
+    name: e2e (${{ matrix.distro }}, ${{ matrix.firmware }}, ${{ matrix.fs }})
     container:
       image: debian:${{ matrix.debian }}
       options: --privileged
@@ -230,11 +168,11 @@ jobs:
       - name: Install with the real jobs, then boot the disk
         run: |
           LOADMODULE=/usr/local/bin/corry-loadmodule E2E_WORK=/tmp/corry-e2e \
-            bash tools/ci/e2e-install.sh ${{ matrix.distro }} ${{ matrix.firmware }} ${{ matrix.init }} ${{ matrix.loader }} ${{ matrix.fs }}
+            bash tools/ci/e2e-install.sh ${{ matrix.distro }} ${{ matrix.firmware }} ${{ matrix.fs }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-logs-${{ matrix.distro }}-${{ matrix.firmware }}-${{ matrix.init }}-${{ matrix.loader }}-${{ matrix.fs }}
+          name: e2e-logs-${{ matrix.distro }}-${{ matrix.firmware }}-${{ matrix.fs }}
           path: |
             /tmp/corry-e2e/*.log
             /tmp/corry-e2e/global.yaml
@@ -244,7 +182,7 @@ jobs:
     # Push a tag such as v0.2, or run the workflow by hand with "release",
     # to publish both packages as a GitHub release.
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release)
-    needs: [package, init-switch, e2e]
+    needs: [package, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: write

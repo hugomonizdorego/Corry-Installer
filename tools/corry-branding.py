@@ -133,6 +133,12 @@ def media_warnings(folder, data):
         if path.stat().st_size > MAX_BYTES['slide']:
             warnings.append(f'Slide {slide["image"]} is larger than 2 MB.')
     aspect(image_size(folder / data['welcome']['image']), 'Welcome image')
+    if data['logo']:
+        size = image_size(folder / data['logo'])
+        if size and abs(size[0] / size[1] - 1) > 0.03:
+            warnings.append(f'The logo is {size[0]:g}x{size[1]:g}, not square; it is shrunk to fit its square tile.')
+        if size and Path(data['logo']).suffix.lower() != '.svg' and min(size) < 128:
+            warnings.append(f'The logo is {size[0]}x{size[1]}; use an SVG or a PNG of at least 128x128.')
     if data['sound']['file'] and (folder / data['sound']['file']).stat().st_size > MAX_BYTES['sound']:
         warnings.append('The background music is larger than 5 MB.')
     return warnings
@@ -321,14 +327,8 @@ def apply(folder, config, image, version):
     # The boot medium is the directory that holds live/filesystem.squashfs.
     medium = str(PurePosixPath(image).parent.parent)
     update_conf(modules / 'corrygrub.conf', lambda d: d.update(medium=medium, checkUrl=url))
-    for name in ['corryupdate.conf', 'corryinit.conf', 'corrybootloader.conf']:
-        update_conf(modules / name, lambda d: d.update(checkUrl=url))
-    efi = efi_directory(data['bootloader-name'])
-    update_conf(modules / 'bootloader.conf', lambda d: d.update(efiBootloaderId=efi))
-    update_conf(modules / 'corrybootloader.conf', lambda d: d.update(grubEfiDirectory=efi))
-    # The init system and boot loader pages offer only what the base's archive has.
-    for name in ['corrysystem-init.conf', 'corrysystem-bootloader.conf']:
-        update_conf(modules / name, lambda d: d.update(base=data['debian']))
+    update_conf(modules / 'corryupdate.conf', lambda d: d.update(checkUrl=url))
+    update_conf(modules / 'bootloader.conf', lambda d: d.update(efiBootloaderId=efi_directory(data['bootloader-name'])))
     for name in ['welcome.conf', 'welcomecheck.conf']:
         update_conf(modules / name, lambda d: d['requirements'].update(internetCheckUrl=url))
     (config / 'corry-distro').write_text(folder.name + '\n')

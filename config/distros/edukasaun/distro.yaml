@@ -10,8 +10,8 @@ bootloader-name: Edukasaun
 # Product version. Empty: taken from VERSION_ID in the live system's /etc/os-release.
 version: ''
 
-# The Debian base: stable or testing. Corry offers only the init systems and
-# boot loaders that this base's archive really has.
+# The Debian base: stable or testing. The installed system always gets
+# Debian's defaults: systemd and the GRUB boot loader.
 debian: stable
 
 # The look: a theme from config/themes/ (soft-blue, warm-pastel). Any theme
@@ -22,7 +22,9 @@ theme: warm-pastel
 colors: {}
 
 # Square logo (SVG or PNG). Empty: the Corry mark in the accent color.
-logo: ''
+# Shown in the installer's side menu, as the window and desktop shortcut
+# icon, and on the welcome image.
+logo: logo.svg
 
 # Links on the welcome page. Leave empty to hide a button.
 links:

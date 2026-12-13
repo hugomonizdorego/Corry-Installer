@@ -1,6 +1,0 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
----
-type: job
-name: corryinit
-interface: python
-script: main.py

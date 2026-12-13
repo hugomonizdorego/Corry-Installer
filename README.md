@@ -1,48 +1,48 @@
 <!-- SPDX-License-Identifier: CC0-1.0 -->
-# Corry Installer 1.0
+# Corry Installer 1.1
 
-> **Stable release 1.0.** Every release is installed and booted in virtual
-> machines by CI (UEFI and BIOS, Btrfs and ext4, systemd and SysVinit, GRUB and
-> systemd-boot). Try it once on your own hardware before installing on many
-> computers, and keep a backup of data you cannot afford to lose.
+> **Stable release 1.1.** Every release is installed and booted in virtual
+> machines by CI, for both distributions with UEFI and BIOS (Btrfs and ext4).
+> Every installation gets Debian's defaults: **systemd** and the **GRUB** boot
+> loader. Try it once on your own hardware before installing on many computers,
+> and keep a backup of data you cannot afford to lose.
 
 Corry is the default system installer for **Edukasaun OS** and
 **DebION GNU/Linux**. It is a fork of **Calamares 3.3.15** with one shared
 installation engine and an easily edited profile per distribution:
 
-| Distribution | Debian base | Look |
-| --- | --- | --- |
-| **Edukasaun OS** | Debian stable (13 "trixie") | *warm-pastel*: cream page, rounded mint side menu, salmon welcome card, coral buttons, pastel cards |
-| **DebION GNU/Linux** | Debian testing | *soft-blue*: neumorphic light-blue cards, timeline header, blue gradient buttons |
+| Distribution | Debian base | Look | Logo |
+| --- | --- | --- | --- |
+| **Edukasaun OS** | Debian stable (13 "trixie") | *warm-pastel*: cream page, rounded mint side menu, salmon welcome card, coral buttons, pastel cards | <img src="config/distros/edukasaun/logo.svg" width="40" alt="Edukasaun OS logo"> its own (since 1.1) |
+| **DebION GNU/Linux** | Debian testing | *soft-blue*: neumorphic light-blue cards, timeline header, blue gradient buttons | the Corry mark in blue |
 
 ## Screenshots, start to finish
 
-Captured from the **real Corry 1.0 build** running on a virtual display
+Captured from the **real Corry 1.1 build** running on a virtual display
 (`tools/screenshots/capture.sh`), except the two partition pages marked
 *preview*: a container has no disks to list, so those come from the design
 preview (`tools/preview.py`). The real capture run skips the partition step, so
-the menu counts 10 steps there instead of 11.
+the menu counts 8 steps there instead of 9.
 
 **Edukasaun OS** (Debian stable, warm-pastel)
 
 | | |
 | --- | --- |
-| ![Welcome](docs/screenshots/edukasaun-01-welcome.png) **Welcome** and language | ![System check](docs/screenshots/edukasaun-02-system-check.png) **System check** and internet recommendation |
+| ![Welcome](docs/screenshots/edukasaun-01-welcome.png) **Welcome**, with the Edukasaun OS logo | ![System check](docs/screenshots/edukasaun-02-system-check.png) **System check** and internet recommendation |
 | ![Location](docs/screenshots/edukasaun-03-location.png) **Location** (Asia/Dili preselected) | ![Keyboard](docs/screenshots/edukasaun-04-keyboard.png) **Keyboard** |
 | ![Partitions](docs/screenshots/edukasaun-05-partitions-preview.png) **Partitions** with *Open GParted* (preview) | ![Partition role](docs/screenshots/edukasaun-06-partition-role-preview.png) **EFI role: 300 MiB, flags set automatically** (preview) |
 | ![Users](docs/screenshots/edukasaun-07-users.png) **Users**: same password for the administrator | ![Admin password](docs/screenshots/edukasaun-08-users-admin-password.png) **…or a different one** |
-| ![Init system](docs/screenshots/edukasaun-09-system-init.png) **Init system** | ![Boot loader](docs/screenshots/edukasaun-10-system-boot-loader.png) **Boot loader** (offline here: only the defaults) |
-| ![Summary](docs/screenshots/edukasaun-11-summary.png) **Summary** | ![Confirm](docs/screenshots/edukasaun-12-confirm.png) **Final confirmation** |
-| ![Install](docs/screenshots/edukasaun-13-install.png) **Install**: slideshow with music | ![Slides](docs/screenshots/edukasaun-14-install-slides.png) **7 slides** |
-| ![Finish](docs/screenshots/edukasaun-15-finish.png) **Finish** with *Open the installation log* | |
+| ![Summary](docs/screenshots/edukasaun-09-summary.png) **Summary** | ![Confirm](docs/screenshots/edukasaun-10-confirm.png) **Final confirmation** |
+| ![Install](docs/screenshots/edukasaun-11-install.png) **Install**: slideshow with music | ![Slides](docs/screenshots/edukasaun-12-install-slides.png) **7 slides** |
+| ![Finish](docs/screenshots/edukasaun-13-finish.png) **Finish** with *Open the installation log* | |
 
 **DebION GNU/Linux** (Debian testing, soft-blue)
 
 | | |
 | --- | --- |
 | ![Welcome](docs/screenshots/debion-01-welcome.png) **Welcome** | ![Partitions](docs/screenshots/debion-05-partitions-preview.png) **Partitions** (preview) |
-| ![Users](docs/screenshots/debion-07-users.png) **Users** | ![Init system](docs/screenshots/debion-09-system-init.png) **Init system** |
-| ![Boot loader](docs/screenshots/debion-10-system-boot-loader.png) **Boot loader** (testing: no rEFInd) | ![Slides](docs/screenshots/debion-14-install-slides.png) **Install** |
+| ![Users](docs/screenshots/debion-07-users.png) **Users** | ![Summary](docs/screenshots/debion-09-summary.png) **Summary** |
+| ![Slides](docs/screenshots/debion-12-install-slides.png) **Install** | ![Finish](docs/screenshots/debion-13-finish.png) **Finish** |
 
 All screenshots are in [`docs/screenshots`](docs/screenshots).
 
@@ -58,8 +58,7 @@ All screenshots are in [`docs/screenshots`](docs/screenshots).
 - **Works with and without internet.** Without it, everything comes from the
   installation media. With it — which Corry recommends — Corry also repairs broken
   packages and installs updates (downloaded first, so a slow line never breaks the
-  system), can download the GRUB package if the media lacks it, and offers the
-  alternative init systems and boot loaders.
+  system) and can download the GRUB package if the media lacks it.
 - **Partitions:** erase disk (Btrfs by default, ext4 and XFS available), manual
   partitioning with Root/Home/EFI/Boot/Swap/Var/Tmp role buttons (also LVM, LUKS
   and kept Windows data partitions), or **Open GParted**; disks are re-read when
@@ -67,17 +66,12 @@ All screenshots are in [`docs/screenshots`](docs/screenshots).
   **boot/ESP flags automatically**.
 - **Users:** one checkbox decides whether the administrator (root) account uses
   **the same password** as the user or **a different one**.
-- **Init system** page: systemd (Debian's default) or SysVinit, OpenRC, runit.
-  **Boot loader** page: GRUB 2 (the default for BIOS and UEFI) or systemd-boot,
-  rEFInd (Debian stable only) and Syslinux/EXTLINUX. Each page offers only what the
-  distribution's Debian base really has (checked against the archives in CI). The
-  defaults work offline; an alternative needs internet and is offered only when it
-  fits this computer and the planned partitions: BIOS or UEFI, 32-bit UEFI, the
-  filesystem and encryption of `/boot`, other operating systems, Secure Boot
-  (Debian signs GRUB), a GNOME desktop (needs systemd) and the init choice. Once
-  the alternative is installed and checked, **the replaced default is removed from
-  the new system** so that only one init system and one boot loader remain. If
-  anything goes wrong, the default stays and the log says why.
+- **Debian's defaults, no extra questions.** Every installation gets **systemd**
+  as init system and **GRUB 2** as boot loader, exactly as Debian installs itself:
+  they work offline, with Secure Boot, encryption, LVM, Btrfs and dual boot. (Corry
+  1.0 offered other init systems and boot loaders on two extra pages; 1.1 removed
+  them because each alternative needed internet and could leave a system that
+  does not start.)
 - **Legacy BIOS and UEFI:** BIOS installs use an MBR disk and `grub-pc`; UEFI
   installs use GPT, a 300 MiB EFI partition, `grub-efi-amd64` with shim for Secure
   Boot (also on the removable-media path), and `grub-efi-ia32` on 32-bit UEFI.
@@ -95,8 +89,9 @@ All screenshots are in [`docs/screenshots`](docs/screenshots).
   `calamares-settings-debian` completely and become the default installer, with an
   "Install …" shortcut on every desktop.
 - **Easy branding:** one `distro.yaml` per distribution holds names, Debian base,
-  theme, color overrides, links, music and slides. `tools/new-distro.py` creates a
-  new profile in one command.
+  theme, color overrides, logo, links, music and slides. The logo appears in the
+  side menu or header, as the window and desktop-shortcut icon, and on the welcome
+  image. `tools/new-distro.py` creates a new profile in one command.
 - US English (`en_US.UTF-8`) by default; other languages can be chosen on the welcome
   page. Time zone Asia/Dili (Timor-Leste) preselected.
 
@@ -106,8 +101,8 @@ There is one complete package per distribution:
 
 | Package | For | Built on |
 | --- | --- | --- |
-| `corry-edukasaun_1.0_amd64.deb` | Edukasaun OS | Debian stable |
-| `corry-debion_1.0_amd64.deb` | DebION GNU/Linux | Debian testing |
+| `corry-edukasaun_1.1_amd64.deb` | Edukasaun OS | Debian stable |
+| `corry-debion_1.1_amd64.deb` | DebION GNU/Linux | Debian testing |
 
 Download it from the GitHub release (or a CI run's *Artifacts*), then, in the live
 system or the ISO build chroot, with internet for the dependencies:
@@ -115,7 +110,7 @@ system or the ISO build chroot, with internet for the dependencies:
 ```bash
 sudo sh install-corry-debs.sh                    # installs the corry-*.deb next to it
 # the same by hand:
-sudo apt install ./corry-edukasaun_1.0_amd64.deb
+sudo apt install ./corry-edukasaun_1.1_amd64.deb
 ```
 
 **Do not use `dpkg -i`**: it does not download the dependencies and leaves the
@@ -176,10 +171,10 @@ firmware, desktop, login manager, initramfs-tools, `grub2-common`, `grub-pc-bin`
 CI builds the packages on `debian:stable` and `debian:testing`, installs Debian's
 real `calamares` + `calamares-settings-debian`, installs Corry over them, checks that
 nothing of Calamares is left, starts the installed Corry on a virtual display,
-purges Corry, checks every package the Init system and Boot loader pages offer
-against the real archives, switches to SysVinit, OpenRC and runit for real, and
-installs a small Debian system with the packaged job modules into a disk image that
-is then booted in QEMU. A release is published only when all of this passes.
+purges Corry, and installs a small Debian system with the packaged job modules
+into a disk image for each distribution, with UEFI and with BIOS; each disk is then
+booted in QEMU and must start with systemd from GRUB. A release is published only
+when all of this passes.
 
 ## Languages Corry is written in
 

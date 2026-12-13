@@ -2,24 +2,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # End-to-end test of an installation with Corry's real job modules.
 #
-#   tools/ci/e2e-install.sh DISTRO FIRMWARE INIT LOADER [FILESYSTEM]
+#   tools/ci/e2e-install.sh DISTRO FIRMWARE [FILESYSTEM]
 #     DISTRO      edukasaun | debion (the corry-<distro> package must be installed)
 #     FIRMWARE    efi | bios
-#     INIT        systemd | sysvinit (an option of the Init system page)
-#     LOADER      grub | systemd-boot | refind | extlinux (an option of the Boot loader page)
 #     FILESYSTEM  btrfs (default, Corry's default) | ext4
 #
 # Builds a small Debian live image (debootstrap + squashfs), partitions a disk
 # image as Corry's "Erase disk" does, runs the installation jobs in the order
 # of /etc/calamares/settings.conf with Calamares' loadmodule (global storage is
 # carried from job to job), then boots the disk in QEMU and waits for the
-# installed system to report itself on the serial console.
+# installed system to report itself on the serial console. The installed
+# system must have Debian's defaults: systemd as init and GRUB as boot loader.
 #
 # The pages' jobs that need a person (partitioning, keyboard, users) are done
 # here directly. Runs as root in a throw-away privileged container only: it
 # uses loop devices and mounts. Set E2E_WORK to keep the files elsewhere.
 set -euo pipefail
-distro=$1 firmware=$2 init=$3 loader=$4 fs=${5:-btrfs}
+[[ $# -ge 2 && $# -le 3 ]] || { echo 'Usage: e2e-install.sh DISTRO efi|bios [btrfs|ext4]' >&2; exit 2; }
+distro=$1 firmware=$2 fs=${3:-btrfs}
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 work=${E2E_WORK:-/tmp/corry-e2e}
 loadmodule=${LOADMODULE:-$work/loadmodule}
@@ -51,7 +51,7 @@ if [[ ! -f $medium/live/filesystem.squashfs ]]; then
   grub-common grub-pc-bin grub-efi-amd64-bin efibootmgr btrfs-progs dosfstools e2fsprogs
  rm -f "$rootfs/usr/sbin/policy-rc.d"
  umount "$rootfs/dev" "$rootfs/proc"
- # The marker: the installed system reports its init and powers off.
+ # The marker: the installed system reports its init and root filesystem, then powers off.
  cat > "$rootfs/etc/systemd/system/corry-e2e.service" <<'EOF'
 [Unit]
 Description=Corry end-to-end test marker
@@ -64,14 +64,6 @@ ExecStartPost=/bin/systemctl --no-block poweroff
 WantedBy=multi-user.target
 EOF
  ln -sf ../corry-e2e.service "$rootfs/etc/systemd/system/multi-user.target.wants/corry-e2e.service"
- cat > "$rootfs/etc/rc.local" <<'EOF'
-#!/bin/sh
-# Corry end-to-end test marker for init systems other than systemd.
-echo "CORRY-E2E-BOOTED init=$(readlink -f /sbin/init) root=$(findmnt -no FSTYPE /)" | tee /dev/ttyS0 /dev/console
-( sleep 3; poweroff ) &
-exit 0
-EOF
- chmod 755 "$rootfs/etc/rc.local"
  chroot "$rootfs" apt-get clean
  mkdir -p "$medium/live"
  mksquashfs "$rootfs" "$medium/live/filesystem.squashfs" -comp zstd -noappend -quiet
@@ -117,12 +109,12 @@ log "Global storage, as the pages leave it"
 conf=$work/conf
 rm -rf "$conf"; cp -r /etc/calamares "$conf"
 gs=$work/global.yaml
-python3 - "$gs" "$conf" "$repo" "$firmware" "$init" "$loader" "$fs" "$loop" "$esp" "$root" \
+python3 - "$gs" "$conf" "$repo" "$firmware" "$fs" "$loop" "$esp" "$root" \
  "$( [[ -z $esp ]] || uuid "$esp")" "$( [[ -z $esp ]] || partuuid "$esp")" "$(uuid "$root")" "$(partuuid "$root")" \
  "$medium" <<'PY'
 import sys, yaml
 from pathlib import Path
-(gs, conf, repo, firmware, init, loader, fs, loop, esp, root,
+(gs, conf, repo, firmware, fs, loop, esp, root,
  esp_uuid, esp_partuuid, root_uuid, root_partuuid, medium) = sys.argv[1:]
 conf = Path(conf)
 modules = conf / 'modules'
@@ -134,12 +126,6 @@ if esp:
 partitions.append({'device': root, 'fs': fs, 'fsName': fs, 'mountPoint': '/', 'uuid': root_uuid,
                    'partuuid': root_partuuid, 'claimed': True, 'features': {}, 'partattrs': 0, 'parttype': ''})
 
-def option(page, section, wanted):
-    data = yaml.safe_load((modules / page).read_text())
-    chosen = next(o for o in data[section] if o['id'] == wanted)
-    return {'id': chosen['id'], 'name': chosen['name'], 'packages': chosen.get('packages', []),
-            'default': bool(chosen.get('default')), 'filesystems': chosen.get('filesystems', [])}
-
 storage = {
     'partitions': partitions,
     'firmwareType': firmware,
@@ -150,9 +136,6 @@ storage = {
     'localeConf': {'LANG': 'en_US.UTF-8', 'LC_TIME': 'en_US.UTF-8'},
     'locationRegion': 'Asia', 'locationZone': 'Dili',
     'hasInternet': True,
-    'corrySystem': {'init': option('corrysystem-init.conf', 'init', init),
-                    'bootloader': option('corrysystem-bootloader.conf', 'bootloader', loader),
-                    'online': True},
 }
 if firmware == 'bios':
     storage['bootLoader'] = {'installPath': loop}
@@ -173,7 +156,6 @@ change('grubcfg.conf', lambda d: (d.update(kernel_params=['console=ttyS0,115200'
                                                                         GRUB_SERIAL_COMMAND='serial --unit=0 --speed=115200',
                                                                         GRUB_TIMEOUT=2)))
 change('bootloader.conf', lambda d: d.update(kernelParams=['console=ttyS0,115200']))
-change('corrybootloader.conf', lambda d: d.update(kernelParams=['console=ttyS0,115200']))
 print(yaml.safe_dump(storage, sort_keys=False))
 PY
 
@@ -210,31 +192,30 @@ for module in $(python3 -c 'import sys, yaml; print(" ".join(yaml.safe_load(open
    echo "--- /etc/default/grub"; grep -E "^GRUB_" "$t/etc/default/grub" 2>/dev/null || true
    echo "--- EFI partition"; find "$t/boot/efi" -maxdepth 4 2>/dev/null | head -40 || true
    for f in "$t"/boot/efi/EFI/*/grub.cfg; do [[ -f $f ]] && { echo "--- $f"; cat "$f"; }; done
-   [[ ! -d $t/boot/efi/loader ]] || { echo "--- systemd-boot"; cat "$t/boot/efi/loader/loader.conf" "$t"/boot/efi/loader/entries/*.conf || true; }
-   case $loader in
-    systemd-boot) [[ -f $t/boot/efi/EFI/systemd/systemd-bootx64.efi && ! -e $t/boot/grub ]] \
-                   || { echo "systemd-boot is not on the EFI partition, or GRUB is still there"; exit 1; };;
-    grub) [[ -f $t/boot/grub/grub.cfg ]] || { echo "GRUB's grub.cfg is missing"; exit 1; };;
-   esac
-   for m in bootloader corrybootloader corrygrub grubcfg; do
+   for m in bootloader corrygrub grubcfg; do
     [[ -f $work/job-$m.log ]] && { echo "--- job-$m.log (warnings)"; grep -E "WARNING|ERROR|grub-install|Installing for|No error" "$work/job-$m.log" | tail -n 15 || true; }
    done
+   # Debian's defaults: systemd as init, GRUB as boot loader, kept up to date by
+   # its Debian package (grub-efi-amd64 or grub-pc, which corrygrub installs).
+   [[ $(readlink -f "$t/sbin/init") == /usr/lib/systemd/systemd ]] || { echo "/sbin/init is not systemd"; exit 1; }
+   [[ -f $t/boot/grub/grub.cfg ]] || { echo "GRUB's grub.cfg is missing"; exit 1; }
+   package=grub-pc; [[ $firmware == bios ]] || package=grub-efi-amd64
+   [[ $(chroot "$t" dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2>/dev/null) == 'ii ' ]] \
+    || { echo "$package is not installed in the target"; exit 1; }
+   if [[ $firmware == efi ]]; then
+    # GRUB in its own EFI directory, and on the removable path (shim first when
+    # the Secure Boot packages are installed).
+    id=$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["efiBootloaderId"])' "$conf/modules/bootloader.conf")
+    ls "$t/boot/efi/EFI/$id/grubx64.efi" "$t"/boot/efi/EFI/[Bb][Oo][Oo][Tt]/[Bb][Oo][Oo][Tt][Xx]64.[Ee][Ff][Ii] \
+     || { echo "GRUB is not on the EFI partition"; exit 1; }
+   else
+    # GRUB's boot code in the disk's master boot record.
+    head -c 512 "$loop" | grep -aq GRUB || { echo "GRUB is not in the master boot record"; exit 1; }
+   fi
    run umount;;
   *) run "$module";;
  esac
 done
-python3 - "$gs" "$init" "$loader" <<'PY'
-import sys, yaml
-system = yaml.safe_load(open(sys.argv[1])).get('corrySystem', {})
-for section in ('init', 'bootloader'):
-    print(section, '->', (system.get(section) or {}).get('installed') or (system.get(section) or {}).get('id'),
-          (system.get(section) or {}).get('message', ''))
-# A quiet fallback to systemd or GRUB is a failure of this scenario.
-init = (system.get('init') or {}).get('installed') or (system.get('init') or {}).get('id', 'systemd')
-loader = (system.get('bootloader') or {}).get('id', 'grub')
-if init != sys.argv[2] or loader != sys.argv[3]:
-    sys.exit('Requested {} with {}, but {} with {} was installed'.format(sys.argv[2], sys.argv[3], init, loader))
-PY
 cleanup; trap - EXIT
 
 log "Boot the installed disk"
@@ -254,10 +235,6 @@ tail -n 40 "$serial" || true
 marker=$(grep -a 'CORRY-E2E-BOOTED' "$serial" | head -1 || true)
 [[ -n $marker ]] || { echo "The installed system did not report that it booted."; exit 1; }
 echo "$marker"
-# /sbin/init resolves to systemd's binary, or to SysVinit's own /usr/sbin/init.
-case $init in
- systemd) [[ $marker == *"init=/usr/lib/systemd/systemd"* ]] || { echo "Expected systemd in: $marker"; exit 1; };;
- sysvinit) [[ $marker == *"init=/usr/sbin/init"* ]] || { echo "Expected SysVinit in: $marker"; exit 1; };;
-esac
+[[ $marker == *"init=/usr/lib/systemd/systemd"* ]] || { echo "Expected systemd in: $marker"; exit 1; }
 [[ $marker == *"root=$fs"* ]] || { echo "Unexpected root filesystem in: $marker"; exit 1; }
-echo "End-to-end installation of $distro ($firmware, $init, $loader, $fs) booted."
+echo "End-to-end installation of $distro ($firmware, $fs) with systemd and GRUB booted."

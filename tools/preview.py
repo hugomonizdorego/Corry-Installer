@@ -31,9 +31,8 @@ COLORS = {}
 ACCENT = MUTED = ''
 LAYOUT = 'top'
 # The step labels Calamares shows for the Corry sequence in settings.conf.
-STEPS = ['Welcome', 'System check', 'Location', 'Keyboard', 'Partitions', 'Users', 'Init system', 'Boot loader',
-         'Summary', 'Install', 'Finish']
-WELCOME, CHECK, LOCATION, KEYBOARD, PARTITIONS, USERS, INIT, LOADER, SUMMARY, INSTALL, FINISH = range(len(STEPS))
+STEPS = ['Welcome', 'System check', 'Location', 'Keyboard', 'Partitions', 'Users', 'Summary', 'Install', 'Finish']
+WELCOME, CHECK, LOCATION, KEYBOARD, PARTITIONS, USERS, SUMMARY, INSTALL, FINISH = range(len(STEPS))
 
 
 class Steps(QAbstractListModel):
@@ -76,7 +75,7 @@ class Brand(QObject):
 
     @Slot(int, result=str)
     def imagePath(self, value):
-        return str(BRAND / 'corry-mark.svg')
+        return str(LOGO)
 
 
 class Debug(QObject):
@@ -361,51 +360,6 @@ class Preview(QWidget):
         self.layout.addWidget(box)
         self.validate_password()
 
-    def page_init_system(self):
-        self.page_system()
-
-    def page_boot_loader(self):
-        self.page_system()
-
-    def page_system(self):
-        self.title('System components', 'Choose the init system and the boot loader of the new system. The defaults are '
-                   'tested and work offline; the alternatives need an internet connection.')
-        self.layout.addWidget(label('<b>Online.</b> Every option can be downloaded. Computer: UEFI, amd64.', 10, color=MUTED, name='corryHint'))
-        for heading, options in [('Init system', [('systemd', 'Default · Works offline', "Debian's default since Debian 8. Starts services in parallel and manages the whole system.", True),
-                                                   ('SysVinit', 'Needs internet', 'The classic sequential init of Linux, with runlevels and /etc/init.d scripts.', False),
-                                                   ('OpenRC', 'Needs internet', 'Dependency-based service manager: more modern than SysVinit, lighter than systemd.', False),
-                                                   ('runit', 'Needs internet', 'Very small and fast service supervision; a good fit for old hardware.', False)]),
-                                 ('Boot loader', [('GRUB 2', 'Default · Works offline', "Debian's standard for BIOS and UEFI. Finds other operating systems for dual boot.", True),
-                                                  ('systemd-boot', 'UEFI only · Needs internet', 'Fast, minimal text menu made for UEFI only.', False),
-                                                  ('rEFInd', 'UEFI only · Needs internet', 'Graphical boot menu with themes and icons; reliable for multi-boot computers.', False),
-                                                  ('Syslinux / EXTLINUX', 'BIOS only', 'This computer starts with UEFI; this loader is for BIOS.', None)])]:
-            self.layout.addWidget(label(heading, 11, True, name='corrySectionTitle'))
-            grid = QGridLayout()
-            grid.setHorizontalSpacing(12)
-            grid.setVerticalSpacing(10)
-            for n, (name, badges, text, selected) in enumerate(options):
-                option = QFrame()
-                option.setObjectName('corryOption')
-                option.setProperty('selected', bool(selected))
-                option.setEnabled(selected is not None)
-                row = QHBoxLayout(option)
-                row.setContentsMargins(14, 10, 14, 10)
-                from PySide6.QtWidgets import QRadioButton
-                radio = QRadioButton()
-                radio.setChecked(bool(selected))
-                row.addWidget(radio, 0, Qt.AlignTop)
-                column = QVBoxLayout()
-                head = QHBoxLayout()
-                head.addWidget(label(name, 11, True, name='corryOptionTitle'))
-                for badge in badges.split(' · '):
-                    head.addWidget(label(badge, 8, True, name='corryBadgeWarning' if 'internet' in badge else 'corryBadgeMuted'))
-                head.addStretch()
-                column.addLayout(head)
-                column.addWidget(label(text, 9, color=MUTED, name='corryOptionText' if selected is not None else 'corryOptionReason'))
-                row.addLayout(column, 1)
-                grid.addWidget(option, n // 2, n % 2)
-            self.layout.addLayout(grid)
-
     def page_summary(self):
         self.title('Ready to install', 'Check your choices. Nothing has been changed yet.')
         for heading, lines in [('Location', 'Time zone Asia/Dili · Language American English (en_US.UTF-8)'),
@@ -584,10 +538,11 @@ def load_branding():
 
 BRANDING = load_branding()
 WINDOW = (1120, 780)
+LOGO = BRAND / 'corry-mark.svg'
 
 
 def main():
-    global BRAND, PRODUCT, COLORS, ACCENT, MUTED, LAYOUT, WINDOW
+    global BRAND, PRODUCT, COLORS, ACCENT, MUTED, LAYOUT, WINDOW, LOGO
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--screenshots', type=Path)
     parser.add_argument('--distro', choices=['edukasaun', 'debion'], default='debion')
@@ -601,6 +556,11 @@ def main():
         profile = BRANDING.load(overlay)
         PRODUCT, COLORS, LAYOUT = profile['short-name'], profile['colors'], profile['theme-data']['layout']
         ACCENT, MUTED = COLORS['accent'], COLORS['text-muted']
+        # The distribution's logo, or the Corry mark in its colors (as branding.desc names it).
+        LOGO = BRAND / 'corry-mark.svg'
+        if profile['logo']:
+            LOGO = BRAND / ('logo' + Path(profile['logo']).suffix)
+            shutil.copyfile(overlay / profile['logo'], LOGO)
         WINDOW = tuple(int(v) for v in BRANDING.WINDOW_SIZES[LAYOUT].replace('px', '').split(','))
         # Same substitution as tools/install-profile.sh (tools/corry-branding.py).
         slides = [{k: s.get(k, '') for k in ['image', 'title', 'description']} for s in profile['slides']]
