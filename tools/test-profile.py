@@ -548,6 +548,14 @@ esac
                 self.assertEqual((folder / 'slides' / name).read_text(), drawn, (distro, name))
         welcome = (ROOT / 'config/distros/edukasaun/slides/welcome.svg').read_text()
         self.assertIn('<circle cx="500" cy="500" r="500" fill="#1E88E5"', welcome)
+        # The logo is the distribution's own, never labeled CC0 like Corry's artwork.
+        self.assertTrue(welcome.startswith(media.LOGO_HEAD))
+        self.assertTrue((ROOT / 'config/distros/debion/slides/welcome.svg').read_text().startswith(media.HEAD))
+        self.assertIn('not covered by Corry', (ROOT / 'config/distros/edukasaun/logo.svg').read_text())
+        copyright = (ROOT / 'debian/copyright').read_text()
+        for stanza in ['Files: config/distros/edukasaun/logo.svg\n', 'Files: config/distros/edukasaun/slides/welcome.svg\n',
+                       '\nLicense: Edukasaun-OS-logo\n']:
+            self.assertIn(stanza, copyright)
         self.assertNotIn('<title>', welcome)
         self.assertNotIn('<svg', welcome.split('<svg', 2)[1][1:])  # no nested <svg> (Qt would not draw it)
         # The logo itself: square, the blue circle with the white figure.

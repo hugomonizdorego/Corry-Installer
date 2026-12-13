@@ -96,7 +96,8 @@ Provides: corry, calamares
 Description: Corry installer for Edukasaun OS
  Corry installs Edukasaun OS from a live session, step by step: welcome,
  system check, location, keyboard, partitions (including GParted), users,
- installation with a slideshow and music, and finish. It works with and
+ summary, installation with a slideshow and music, and finish. The new
+ system gets Debian's defaults, systemd and GRUB. Corry works with and
  without internet and removes itself from the installed system.
  .
  This package is built for Debian stable and contains the complete installer
@@ -157,7 +158,8 @@ Provides: corry, calamares
 Description: Corry installer for DebION GNU/Linux
  Corry installs DebION GNU/Linux from a live session, step by step: welcome,
  system check, location, keyboard, partitions (including GParted), users,
- installation with a slideshow and music, and finish. It works with and
+ summary, installation with a slideshow and music, and finish. The new
+ system gets Debian's defaults, systemd and GRUB. Corry works with and
  without internet and removes itself from the installed system.
  .
  This package is built for Debian testing and contains the complete installer

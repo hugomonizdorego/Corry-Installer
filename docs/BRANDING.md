@@ -63,6 +63,10 @@ at every size and the welcome illustration can draw it (Qt draws plain SVG shape
 avoid filters, masks and embedded fonts). Edukasaun OS's `logo.svg` is the circle
 of its boot-splash artwork, a 1000×1000 viewBox.
 
+A logo keeps its owner's license: Corry's GPL and CC0 do not cover it, and the
+welcome image that shows it says so in its first line. Add a stanza for a new logo
+to `debian/copyright`, as Edukasaun OS's has.
+
 ## Themes
 
 | Theme | Used by | Layout | Look |

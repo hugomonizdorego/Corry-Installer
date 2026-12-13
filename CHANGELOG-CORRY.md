@@ -50,6 +50,9 @@ testing).
   colors set on its `<svg>` element, and sizes with units.
 - The documentation lists the engine's own exit codes, 78 (settings could not
   be loaded) and 87 (already running).
+- The Edukasaun OS logo is not labeled CC0 like Corry's own artwork:
+  `debian/copyright`, the logo file and the first line of the welcome image say
+  that it keeps its own terms.
 
 ### Tests and CI
 

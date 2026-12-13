@@ -29,6 +29,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 HEAD = '<!-- SPDX-License-Identifier: CC0-1.0; original Corry illustration -->\n'
+# The welcome image with a distribution's logo is not CC0 as a whole: the logo
+# keeps the license its owner gave it.
+LOGO_HEAD = ("<!-- Original Corry illustration (CC0-1.0) showing the distribution's own logo, "
+             "which is not covered by CC0: the logo keeps its owner's license. -->\n")
 SVG_NS = 'http://www.w3.org/2000/svg'
 XLINK_NS = 'http://www.w3.org/1999/xlink'
 # Presentation attributes of a logo's <svg> element, inherited by its shapes.
@@ -71,9 +75,9 @@ def logo_drawing(path, x, y, size):
     return f'<g transform="translate({left:g} {top:g}) scale({scale:g}){origin}"{inherited}>' + drawing + '</g>'
 
 
-def frame(a, t, body, shift=0.0):
+def frame(a, t, body, shift=0.0, head=HEAD):
     dx, dy = 30 * math.sin(shift), 20 * math.cos(shift)
-    return (HEAD + '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">'
+    return (head + '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">'
             f'<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{t}"/>'
             '<stop offset="1" stop-color="#ffffff"/></linearGradient></defs>'
             '<rect width="800" height="450" rx="32" fill="url(#bg)"/>'
@@ -106,7 +110,8 @@ def welcome(a, t, phase=0.0, logo=None):  # phase: kept for drawing variations; 
         f'<rect x="320" y="336" width="160" height="14" rx="7" fill="{a}" opacity=".55"/>'
         + mark +
         f'<circle cx="{640 + 12 * math.sin(phase):.1f}" cy="120" r="30" fill="{a}" opacity=".25"/>'
-        f'<circle cx="160" cy="{250 + 10 * math.cos(phase):.1f}" r="16" fill="{a}" opacity=".3"/>', phase)
+        f'<circle cx="160" cy="{250 + 10 * math.cos(phase):.1f}" r="16" fill="{a}" opacity=".3"/>', phase,
+        LOGO_HEAD if logo else HEAD)
 
 
 def debian(a, t):
