@@ -38,6 +38,25 @@ jobs:
           echo "=== simulate the BIOS package"
           apt-get -s install -y --no-install-recommends grub-efi-amd64-bin grub-pc-bin grub-pc 2>&1 \
             | grep -E '^(Remv|Inst|E:|   )' | head -30
+      - name: Where the signed GRUB image looks for its grub.cfg (Corry uses EFI/<distribution>, not EFI/debian)
+        shell: bash {0}
+        run: |
+          apt-get install -y --no-install-recommends squashfs-tools >/dev/null 2>&1
+          cd "$(mktemp -d)" && apt-get download grub-efi-amd64-signed >/dev/null 2>&1 && dpkg-deb -x grub-efi-amd64-signed_*.deb x
+          f=x/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed
+          ls -l "$f"
+          echo "=== built-in prefix"; grep -aoE '/EFI/[a-z]+' "$f" | sort -u
+          # fw_path: grub.cfg next to the EFI binary is read first. The older
+          # skeleton config searched other disks for /.disk/info instead.
+          for word in fw_path cmdpath disk/info mini-info; do echo "$word: $(grep -ac "$word" "$f")"; done
+          for offset in $(grep -aob hsqs "$f" | cut -d: -f1); do
+            tail -c +$((offset + 1)) "$f" > memdisk.sqfs
+            unsquashfs -d "memdisk-$offset" memdisk.sqfs >/dev/null 2>&1 || continue
+            echo "=== memdisk at $offset"
+            find "memdisk-$offset" -type f | while read -r file; do
+              echo "--- ${file#memdisk-$offset}"; case $file in *.cfg) cat "$file";; esac
+            done
+          done
       - name: Qt 6 SVG packages (the image plugin draws Corry's SVG logo, slides and icons)
         shell: bash {0}
         run: |
