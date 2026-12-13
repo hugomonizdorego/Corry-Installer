@@ -38,6 +38,19 @@ testing).
 - `corry-branding.py --check` warns about a logo that is not square, or a PNG
   logo smaller than 128x128.
 
+### Fixes
+
+- The preflight check no longer stops with a Python traceback (and so keeps
+  Corry from starting) when a captive portal or proxy answers the internet
+  check with something that is not HTTP; that counts as offline, as in the jobs.
+- A logo that is not square keeps its proportions in the side menu and the
+  header instead of being stretched into a square.
+- The welcome illustration draws any SVG logo correctly: centered when it is
+  not square, with its gradients and links (`xlink:href`, which Qt needs), the
+  colors set on its `<svg>` element, and sizes with units.
+- The documentation lists the engine's own exit codes, 78 (settings could not
+  be loaded) and 87 (already running).
+
 ### Tests and CI
 
 - The end-to-end test installs and boots **both distributions with UEFI and

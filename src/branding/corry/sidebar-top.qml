@@ -38,7 +38,7 @@ Rectangle {
                 Rectangle { anchors.fill: parent; anchors.leftMargin: 3; anchors.topMargin: 4; anchors.rightMargin: -3; anchors.bottomMargin: -4; radius: 15; color: header.shadow; opacity: 0.55 }
                 Rectangle {
                     anchors.fill: parent; radius: 14; color: header.raised
-                    Image { anchors.centerIn: parent; source: header.logo; sourceSize.width: 30; sourceSize.height: 30; width: 30; height: 30 }
+                    Image { anchors.centerIn: parent; source: header.logo; sourceSize.width: 30; sourceSize.height: 30; width: 30; height: 30; fillMode: Image.PreserveAspectFit }
                 }
             }
             ColumnLayout {

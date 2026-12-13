@@ -63,7 +63,7 @@ def online(url, timeout=8):
     try:
         with urllib.request.urlopen(url, timeout=timeout):
             return True
-    except (OSError, ValueError):
+    except Exception:  # OSError, ValueError, http.client.HTTPException (a portal that does not speak HTTP)
         return False
 
 

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Validate Corry's profile, branding and job modules without touching any disk."""
 from pathlib import Path
+import http.client
 import importlib.util
 import json
 import os
@@ -509,6 +510,11 @@ esac
                 (folder / 'distro.yaml').write_text(yaml.safe_dump(data))
                 warnings = branding.media_warnings(folder, branding.load(folder))
                 self.assertTrue(any(message in w for w in warnings), warnings)
+        # As the warning says, such a logo is shrunk to fit its square tile, never stretched.
+        for menu in ['sidebar-left.qml', 'sidebar-top.qml']:
+            logo = [line for line in (ROOT / 'src/branding/corry' / menu).read_text().splitlines() if '.logo;' in line]
+            self.assertEqual(len(logo), 1, menu)
+            self.assertIn('fillMode: Image.PreserveAspectFit', logo[0], menu)
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp) / 'mine'
             shutil.copytree(ROOT / 'config/distros/debion', folder)
@@ -548,6 +554,22 @@ esac
         logo = (ROOT / 'config/distros/edukasaun/logo.svg').read_text()
         self.assertIn('viewBox="0 0 1000 1000"', logo)
         self.assertEqual(branding.image_size(ROOT / 'config/distros/edukasaun/logo.svg'), (1000.0, 1000.0))
+        # Any SVG logo: a wide one is centered, sizes with units are read, ids are
+        # prefixed, links keep the "xlink:href" Qt reads, and what the <svg>
+        # element sets for all shapes stays.
+        with tempfile.TemporaryDirectory() as temp:
+            wide = Path(temp) / 'wide.svg'
+            wide.write_text('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+                            'width="200mm" height="100mm" fill="none" stroke="#123456">'
+                            '<defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient>'
+                            '<path id="p" d="M0 0h10"/></defs>'
+                            '<rect width="200" height="100" fill="url(#g)"/><use xlink:href="#p"/></svg>')
+            drawing = media.logo_drawing(wide, 340, 134, 120)
+            self.assertTrue(drawing.startswith('<g transform="translate(340 164) scale(0.6)" fill="none" '
+                                               'stroke="#123456">'), drawing)
+            for part in ['id="logo-g"', 'id="logo-p"', 'fill="url(#logo-g)"', 'xlink:href="#logo-p"']:
+                self.assertIn(part, drawing)
+            media.ET.fromstring(media.welcome('#1E88E5', '#E3F2FD', logo=wide))  # well-formed XML
 
     def test_new_distro_tool(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -867,8 +889,17 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn('Corry cannot start', result.stderr)
         development = (ROOT / 'docs/CORRY-DEVELOPMENT.md').read_text()
-        for code in ['| 0 |', '| 1 |', '| 2 |', '| 4 |', '| 126, 127 |']:
+        for code in ['| 0 |', '| 1 |', '| 2 |', '| 4 |', '| 78 |', '| 87 |', '| 126, 127 |']:
             self.assertIn(code, development)
+        # The engine's own codes (src/calamares/main.cpp): invalid settings, already running.
+        engine = (ROOT / 'src/calamares/main.cpp').read_text()
+        self.assertIn('return 78;', engine)
+        self.assertIn('return 87;', engine)
+        # A captive portal or proxy that answers without HTTP counts as offline,
+        # it never stops the check with a traceback.
+        preflight = self.preflight()
+        with patch.object(preflight.urllib.request, 'urlopen', side_effect=http.client.BadStatusLine('portal')):
+            self.assertFalse(preflight.online('http://deb.debian.org/debian/'))
 
     def test_logs_are_kept_in_tmp_corry(self):
         # The launcher saves a failed preflight check; corry-session saves the log

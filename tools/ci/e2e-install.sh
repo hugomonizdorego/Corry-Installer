@@ -197,7 +197,10 @@ for module in $(python3 -c 'import sys, yaml; print(" ".join(yaml.safe_load(open
    done
    # Debian's defaults: systemd as init, GRUB as boot loader, kept up to date by
    # its Debian package (grub-efi-amd64 or grub-pc, which corrygrub installs).
-   [[ $(readlink -f "$t/sbin/init") == /usr/lib/systemd/systemd ]] || { echo "/sbin/init is not systemd"; exit 1; }
+   # Resolved inside the target: from outside, the path would start with $t, and
+   # an absolute link would be resolved against this computer's own files.
+   init=$(chroot "$t" readlink -f /sbin/init)
+   [[ $init == /usr/lib/systemd/systemd ]] || { echo "/sbin/init is not systemd: $init"; exit 1; }
    [[ -f $t/boot/grub/grub.cfg ]] || { echo "GRUB's grub.cfg is missing"; exit 1; }
    package=grub-pc; [[ $firmware == bios ]] || package=grub-efi-amd64
    [[ $(chroot "$t" dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2>/dev/null) == 'ii ' ]] \

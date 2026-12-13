@@ -94,6 +94,8 @@ environment so the background music plays and GParted can open; otherwise it use
 | 1 | engine | The engine stopped with an error. |
 | 2 | `corry-installer` | The preflight check failed: a missing dependency, live image, kernel, initramfs-tools or GRUB source, or a profile that is not Corry's. The reasons are printed, shown in a dialog and saved to `/tmp/Corry/preflight-error.log`. |
 | 4 | `corry-installer` | `/usr/bin/calamares` is not installed. |
+| 78 | engine | The engine could not load its settings (a damaged `/etc/calamares`; reinstall the Corry package). The log is saved as for a crash. |
+| 87 | engine | Corry is already running; a second start (a double click on the shortcut) stops at once. Not a crash, no log. |
 | 126, 127 | `pkexec` | Administrator rights were refused or could not be obtained (only when passwordless `sudo` is unavailable). |
 | other | engine | The engine stopped unexpectedly (for example 139, a crash); its log is saved to `/tmp/Corry/crash-<date>.log`. |
 

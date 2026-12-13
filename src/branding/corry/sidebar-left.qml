@@ -44,7 +44,7 @@ Rectangle {
                 Rectangle {
                     anchors.fill: parent; radius: width / 2; color: "@surface@"
                     border.width: 4; border.color: Qt.lighter("@nav@", 1.08)
-                    Image { anchors.centerIn: parent; source: sidebar.logo; sourceSize.width: 46; sourceSize.height: 46; width: 46; height: 46 }
+                    Image { anchors.centerIn: parent; source: sidebar.logo; sourceSize.width: 46; sourceSize.height: 46; width: 46; height: 46; fillMode: Image.PreserveAspectFit }
                 }
                 Rectangle { width: 18; height: 18; radius: 9; x: parent.width - 20; y: parent.height - 22; color: "@mark-1@"; border.width: 3; border.color: "@surface@" }
             }

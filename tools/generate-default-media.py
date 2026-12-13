@@ -16,6 +16,7 @@ import argparse
 import importlib.util
 import math
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -23,34 +24,51 @@ import tempfile
 import wave
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.sax.saxutils import quoteattr
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 HEAD = '<!-- SPDX-License-Identifier: CC0-1.0; original Corry illustration -->\n'
 SVG_NS = 'http://www.w3.org/2000/svg'
+XLINK_NS = 'http://www.w3.org/1999/xlink'
+# Presentation attributes of a logo's <svg> element, inherited by its shapes.
+INHERITED = ('fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin',
+             'stroke-miterlimit', 'stroke-opacity', 'opacity', 'color', 'style')
+
+
+def length(value, default):
+    """The number of a width or height attribute ("256", "256px", "64mm")."""
+    match = re.match(r'\s*([0-9]*\.?[0-9]+)', str(value or ''))
+    return float(match.group(1)) if match else default
 
 
 def logo_drawing(path, x, y, size):
-    """The drawing of a square SVG logo, placed in the size x size box at x, y.
+    """The drawing of an SVG logo, centered in the size x size box at x, y.
 
     The logo's elements are copied in (Qt's SVG renderer draws neither nested
     <svg> elements nor SVG files in <image>). Its ids get a prefix so they
-    cannot clash with the illustration's own.
+    cannot clash with the illustration's own; what its <svg> element sets for
+    all shapes (fill="none", a stroke...) moves to the group around them.
     """
     ET.register_namespace('', SVG_NS)
+    ET.register_namespace('xlink', XLINK_NS)  # Qt reads links only as "xlink:href"
     root = ET.parse(path).getroot()
     box = [float(v) for v in (root.get('viewBox') or '').replace(',', ' ').split()]
-    if len(box) != 4:
-        box = [0.0, 0.0, float(str(root.get('width', '100')).rstrip('px')), float(str(root.get('height', '100')).rstrip('px'))]
+    if len(box) != 4 or box[2] <= 0 or box[3] <= 0:
+        box = [0.0, 0.0, length(root.get('width'), 100.0), length(root.get('height'), 100.0)]
     scale = size / max(box[2], box[3])
+    # A logo that is not square sits in the middle of its square.
+    left, top = x + (size - box[2] * scale) / 2, y + (size - box[3] * scale) / 2
     parts = []
     for child in root:
         if child.tag.split('}')[-1] in ('title', 'desc', 'metadata'):
             continue
         parts.append(ET.tostring(child, encoding='unicode').replace(f' xmlns="{SVG_NS}"', ''))
-    drawing = ''.join(parts).replace('id="', 'id="logo-').replace('url(#', 'url(#logo-').replace('href="#', 'href="#logo-')
+    drawing = re.sub(r'(\s)id="', r'\1id="logo-', ''.join(parts))
+    drawing = drawing.replace('url(#', 'url(#logo-').replace('href="#', 'href="#logo-')
+    inherited = ''.join(f' {name}={quoteattr(root.get(name))}' for name in INHERITED if root.get(name) is not None)
     origin = f' translate({-box[0]:g} {-box[1]:g})' if box[0] or box[1] else ''
-    return f'<g transform="translate({x:g} {y:g}) scale({scale:g}){origin}">' + drawing + '</g>'
+    return f'<g transform="translate({left:g} {top:g}) scale({scale:g}){origin}"{inherited}>' + drawing + '</g>'
 
 
 def frame(a, t, body, shift=0.0):
