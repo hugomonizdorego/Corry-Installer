@@ -64,6 +64,9 @@ testing).
   with `--no-nvram`, and shim (or GRUB) is put on the removable path.
 - The `init-switch` job, its package check and `tools/ci/run-job.py` are gone;
   the manual Debian probe now shows the GRUB, shim and Qt SVG packages.
+- The workflow uses the Node.js 24 versions of GitHub's actions (`checkout`
+  v5, `upload-artifact` v6, `download-artifact` v7); GitHub deprecated the
+  Node.js 20 versions and warned on every run.
 - Screenshots retaken for 1.1.
 
 ## 1.0 — stable

@@ -34,7 +34,7 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
     steps:
       - run: apt-get update && apt-get install -y git ca-certificates
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install build dependencies from debian/control
         run: apt-get install -y dpkg-dev debhelper && apt-get build-dep -y ./
@@ -113,14 +113,14 @@ jobs:
           sh dist/install-corry-debs.sh
           dpkg-query -W -f='${db:Status-Abbrev}' corry-${{ matrix.distro }} | grep -qx 'ii '
           apt-get purge -y corry-${{ matrix.distro }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: corry-${{ matrix.distro }}-debian-${{ matrix.debian }}-amd64
           path: dist/*
           retention-days: 30
       # Calamares' module runner from the same build, for the end-to-end test
       # (not part of the release).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: e2e-loadmodule-${{ matrix.distro }}
           path: obj-*/loadmodule
@@ -150,12 +150,12 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
     steps:
       - run: apt-get update && apt-get install -y git ca-certificates
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           name: corry-${{ matrix.distro }}-debian-${{ matrix.debian }}-amd64
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: e2e-loadmodule-${{ matrix.distro }}
           path: e2e
@@ -170,7 +170,7 @@ jobs:
           LOADMODULE=/usr/local/bin/corry-loadmodule E2E_WORK=/tmp/corry-e2e \
             bash tools/ci/e2e-install.sh ${{ matrix.distro }} ${{ matrix.firmware }} ${{ matrix.fs }}
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: e2e-logs-${{ matrix.distro }}-${{ matrix.firmware }}-${{ matrix.fs }}
           path: |
@@ -187,8 +187,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
       - name: The tag, VERSION, debian/changelog and CHANGELOG-CORRY.md agree
